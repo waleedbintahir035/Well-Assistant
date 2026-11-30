@@ -1,0 +1,470 @@
+import envfile
+
+envfile.load()
+
+import io
+import json
+import logging
+import queue
+import re
+import threading
+from pathlib import Path
+from urllib.request import Request, urlopen
+from typing import Literal
+from uuid import UUID
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+import llm_gemini
+from agent import run_agent
+from rag import progress
+from rag.embeddings import EmbeddingError
+from rag.indexer import delete_document, ingest_document, store_uploaded_document
+from rag.overview import build_overview
+from rag.indexing_jobs import get_indexing_job, start_indexing_job
+from rag.settings import DOCUMENTS_DIR
+from rag.structured_store import get_active_document, list_documents, set_active_document
+
+
+logging.basicConfig(level=logging.DEBUG, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("llama_chat")
+
+# Local Ollama endpoint and model used by both frontends.
+OLLAMA_URL = "http://127.0.0.1:11434"
+# Qwen2.5 follows grounding/JSON-schema instructions more reliably than
+# llama3.2 at the same size, which matters most for FINAL_PROMPT compliance.
+MODEL = "qwen2.5:3b"
+WEB_ROOT = Path(__file__).parent / "web"
+
+
+# Measured ~6.8 tokens/sec for qwen2.5:3b on this CPU-only machine. Simple
+# factual lookups now skip the LLM entirely (see _format_simple_lookup_answer
+# in agent/response.py), so this cap only ever applies to genuinely complex
+# questions that need real synthesis — cutting those off mid-sentence just
+# makes them useless, so this leaves real room to finish instead of
+# optimizing for a fast-path case that no longer reaches this code at all.
+MAX_RESPONSE_TOKENS = 300
+
+
+def call_ollama(messages, tools=None, json_mode=False, json_schema=None, max_tokens=MAX_RESPONSE_TOKENS):
+    """Send chat messages and optional tool or JSON schemas to local Ollama."""
+    # Send the conversation and optional function definitions to Ollama.
+    body = {
+        "model": MODEL, "messages": messages, "stream": False, "keep_alive": "30m",
+        "options": {"num_predict": max_tokens},
+    }
+    if tools:
+        body["tools"] = tools
+    if json_schema:
+        body["format"] = json_schema
+    elif json_mode:
+        body["format"] = "json"
+    request = Request(
+        f"{OLLAMA_URL}/api/chat",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urlopen(request, timeout=300) as response:
+        return json.loads(response.read())
+
+
+def call_ollama_streaming(messages, on_token, max_tokens=MAX_RESPONSE_TOKENS):
+    """Stream a plain-text completion, calling on_token for each piece.
+
+    Returns the same {"message": {"content": ...}} shape as call_ollama so the
+    agent code that consumes the final answer needs no changes.
+    """
+    body = {
+        "model": MODEL, "messages": messages, "stream": True, "keep_alive": "30m",
+        "options": {"num_predict": max_tokens},
+    }
+    request = Request(
+        f"{OLLAMA_URL}/api/chat",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    parts = []
+    with urlopen(request, timeout=300) as response:
+        for line in response:
+            if not line.strip():
+                continue
+            chunk = json.loads(line)
+            piece = (chunk.get("message") or {}).get("content") or ""
+            if piece:
+                parts.append(piece)
+                on_token(piece)
+            if chunk.get("done"):
+                break
+    return {"message": {"role": "assistant", "content": "".join(parts)}}
+
+
+def resolve_provider(requested=None):
+    """Which backend answers: an explicit choice wins when usable, else the default."""
+    if requested == "ollama":
+        return "ollama"
+    if requested == "gemini":
+        return "gemini" if llm_gemini.available() else "ollama"
+    return "gemini" if llm_gemini.enabled() else "ollama"
+
+
+def call_llm(messages, tools=None, json_mode=False, json_schema=None,
+             max_tokens=MAX_RESPONSE_TOKENS, provider=None, used=None):
+    """Gemini or Ollama per request, falling back to Ollama if Google can't be used.
+
+    used, when given, records which backend actually answered.
+    """
+    if resolve_provider(provider) == "gemini":
+        try:
+            result = llm_gemini.call(messages, tools, json_mode, json_schema, max_tokens)
+            if used is not None:
+                used["provider"] = "gemini"
+            return result
+        except llm_gemini.GeminiError as error:
+            log.warning("Gemini call failed (%s); falling back to Ollama", error)
+    if used is not None:
+        used["provider"] = "ollama"
+    return call_ollama(messages, tools, json_mode, json_schema, max_tokens)
+
+
+def call_llm_streaming(messages, on_token, max_tokens=MAX_RESPONSE_TOKENS, provider=None, used=None):
+    """Streamed answer from the chosen backend; Ollama if Gemini fails before any output."""
+    if resolve_provider(provider) == "gemini":
+        emitted = []
+
+        def tracked(piece):
+            emitted.append(piece)
+            on_token(piece)
+
+        try:
+            result = llm_gemini.call_streaming(messages, tracked, max_tokens)
+            if used is not None:
+                used["provider"] = "gemini"
+            return result
+        except llm_gemini.GeminiError as error:
+            if emitted:
+                raise  # part of the answer is already on screen; don't restart it
+            log.warning("Gemini streaming failed (%s); falling back to Ollama", error)
+    if used is not None:
+        used["provider"] = "ollama"
+    return call_ollama_streaming(messages, on_token, max_tokens)
+
+
+def provider_info():
+    gemini_ready = llm_gemini.available()
+    return {
+        "status": "ok",
+        # Shown by default in the header; the UI switches it when the user picks a backend.
+        "provider": "Google Gemini" if resolve_provider() == "gemini" else "Ollama",
+        "model": llm_gemini.model_name() if resolve_provider() == "gemini" else MODEL,
+        "local": resolve_provider() != "gemini",
+        "default": resolve_provider(),
+        "providers": [
+            {"id": "gemini", "label": "Google Gemini", "model": llm_gemini.model_name(),
+             "available": gemini_ready, "local": False},
+            {"id": "ollama", "label": "Ollama", "model": MODEL, "available": True, "local": True},
+        ],
+    }
+
+
+def chat_response(messages, mode="llm", source_document=None, provider=None):
+    """Run the shared agent workflow for a conversation."""
+    used = {}
+
+    def caller(*args, **kwargs):
+        return call_llm(*args, provider=provider, used=used, **kwargs)
+
+    status, result = run_agent(
+        messages, caller, mode, source_document=source_document,
+        hosted=resolve_provider(provider) == "gemini",
+    )
+    if status == 200 and used.get("provider"):
+        result["provider_used"] = used["provider"]
+    return status, result
+
+
+class ChatMessage(BaseModel):
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    chat_id: UUID
+    messages: list[ChatMessage] = Field(min_length=1, max_length=100)
+    mode: Literal["smart", "llm"] = "llm"
+    # Set when the UI has the user chatting about one specific selected
+    # report (the new per-file chat flow) rather than inferring the report
+    # from the question's own wording - see run_agent's source_document.
+    source_document: str | None = None
+    # Which model backend answers this question; None uses the server default.
+    provider: Literal["gemini", "ollama"] | None = None
+
+
+app = FastAPI(title="Local Llama Chat API")
+
+
+@app.get("/health")
+def health():
+    """Return the API health status and configured model name."""
+    return provider_info()
+
+
+@app.post("/api/chat")
+def chat(request: ChatRequest):
+    """Validate a chat request, run the agent, and return its response."""
+    messages = [message.model_dump() for message in request.messages]
+    if not any(message["role"] == "user" for message in messages):
+        raise HTTPException(status_code=422, detail="At least one user message is required.")
+
+    status, result = chat_response(
+        messages, request.mode, source_document=request.source_document, provider=request.provider
+    )
+    if status != 200:
+        return JSONResponse(status_code=status, content=result)
+    return {"chat_id": str(request.chat_id), **result}
+
+
+@app.post("/api/chat/stream")
+def chat_stream(request: ChatRequest):
+    """Same agent as /api/chat, but reports each stage and streams the answer.
+
+    Server-sent events: {"type": "stage"|"token"|"done"|"error", ...}.
+    """
+    messages = [message.model_dump() for message in request.messages]
+    if not any(message["role"] == "user" for message in messages):
+        raise HTTPException(status_code=422, detail="At least one user message is required.")
+
+    events = queue.Queue()
+    streamed_started = []
+
+    def on_stage(stage, detail=None):
+        events.put({"type": "stage", "stage": stage, "detail": detail})
+
+    def on_token(piece):
+        if not streamed_started:
+            streamed_started.append(True)
+            on_stage("streaming", "Writing the answer")
+        events.put({"type": "token", "text": piece})
+
+    used = {}
+
+    def caller(msgs, tools=None, json_mode=False, json_schema=None, max_tokens=MAX_RESPONSE_TOKENS):
+        # Planner / tool-selection / self-check calls need structured output
+        # and stay non-streaming; only the plain final answer is streamed.
+        if tools or json_mode or json_schema:
+            return call_llm(msgs, tools, json_mode, json_schema, max_tokens,
+                            provider=request.provider, used=used)
+        return call_llm_streaming(msgs, on_token, max_tokens, provider=request.provider, used=used)
+
+    def work():
+        progress.set_listener(on_stage)
+        try:
+            status, result = run_agent(
+                messages, caller, request.mode, source_document=request.source_document,
+                hosted=resolve_provider(request.provider) == "gemini",
+            )
+            if status != 200:
+                events.put({"type": "error", "error": result.get("error", "The chat request failed.")})
+            else:
+                events.put({
+                    "type": "done", "chat_id": str(request.chat_id),
+                    "streamed": bool(streamed_started),
+                    "provider_used": used.get("provider"), **result,
+                })
+        except Exception as error:
+            log.exception("Streaming chat failed")
+            events.put({"type": "error", "error": str(error)})
+        finally:
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def generate():
+        while True:
+            event = events.get()
+            if event is None:
+                break
+            yield f"data: {json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        generate(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/chat/langchain")
+def chat_langchain(request: ChatRequest):
+    """Experimental: answer with the LangChain agent in langchain_variant/.
+
+    Separate endpoint, separate code path - this never runs unless called
+    directly (e.g. with curl), so it cannot affect /api/chat above. Not
+    wired into the web UI. Requires `pip install -r requirements-langchain.txt`.
+    """
+    try:
+        from langchain_variant.agent import run_langchain_agent
+    except ImportError as error:
+        raise HTTPException(
+            status_code=501,
+            detail=(
+                "LangChain packages are not installed. Run: "
+                "pip install -r requirements-langchain.txt"
+            ),
+        ) from error
+    messages = [message.model_dump() for message in request.messages]
+    if not messages or messages[-1]["role"] != "user":
+        raise HTTPException(status_code=422, detail="The last message must be from the user.")
+    try:
+        answer = run_langchain_agent(messages)
+    except Exception as error:
+        log.exception("LangChain agent request failed")
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return {"chat_id": str(request.chat_id), "message": answer}
+
+
+class TableExport(BaseModel):
+    title: str = Field(default="Results", max_length=80)
+    columns: list[str] = Field(min_length=1, max_length=60)
+    rows: list[list[str | int | float | None]] = Field(max_length=5000)
+
+
+@app.post("/api/export/xlsx")
+def export_xlsx(table: TableExport):
+    """Turn an answer's table into a real .xlsx file (numbers stay numeric)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    def cell(value):
+        # "10,000.00" -> 10000.0 so Excel can sort and sum the column.
+        if isinstance(value, str):
+            try:
+                return float(value.replace(",", ""))
+            except ValueError:
+                return value
+        return value
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = (re.sub(r"[\[\]:*?/\\]", " ", table.title).strip() or "Results")[:31]
+    sheet.append(table.columns)
+    for cell_ in sheet[1]:
+        cell_.font = Font(bold=True)
+    for row in table.rows:
+        sheet.append([cell(value) for value in row])
+    for index, column in enumerate(table.columns, start=1):
+        widest = max([len(str(column))] + [len(str(row[index - 1])) for row in table.rows if index - 1 < len(row)])
+        sheet.column_dimensions[get_column_letter(index)].width = min(widest + 2, 60)
+    sheet.freeze_panes = "A2"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    filename = re.sub(r"[^A-Za-z0-9_-]+", "_", table.title).strip("_") or "results"
+    return Response(
+        buffer.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'},
+    )
+
+
+@app.get("/api/documents")
+def list_indexed_documents():
+    """List indexed reports and which one answers a question that names none."""
+    documents = list_documents()
+    active = get_active_document()
+    return {
+        "documents": [
+            {
+                "source_name": item["source_name"],
+                "vector_indexed": bool(item["vector_indexed"]),
+                "active": item["source_name"] == active,
+            }
+            for item in documents
+        ],
+    }
+
+
+@app.post("/api/documents")
+async def upload_document(file: UploadFile = File(...)):
+    """Save and index one PDF/DOCX, refusing to overwrite a different same-name report."""
+    content = await file.read(50 * 1024 * 1024 + 1)
+    if len(content) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Files must be 50 MB or smaller.")
+    try:
+        saved = store_uploaded_document(file.filename or "", content)
+        if saved["status"] == "duplicate_name":
+            raise HTTPException(status_code=409, detail=saved["message"])
+        source_path = saved.get("path")
+        if saved["status"] == "already_exists":
+            # An identical saved file may not have completed indexing previously.
+            source_path = str((DOCUMENTS_DIR / saved["source_document"]).resolve())
+        set_active_document(source_path)
+        indexed = ingest_document(source_path)
+        return {**saved, "indexing": indexed}
+    except HTTPException:
+        raise
+    except EmbeddingError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (ValueError, OSError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.post("/api/documents/jobs", status_code=202)
+async def start_document_indexing(file: UploadFile = File(...)):
+    """Save a report and start indexing in the background for progress polling."""
+    content = await file.read(50 * 1024 * 1024 + 1)
+    if len(content) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Files must be 50 MB or smaller.")
+    try:
+        saved = store_uploaded_document(file.filename or "", content)
+        if saved["status"] == "duplicate_name":
+            raise HTTPException(status_code=409, detail=saved["message"])
+        source_path = saved.get("path")
+        if saved["status"] == "already_exists":
+            source_path = str((DOCUMENTS_DIR / saved["source_document"]).resolve())
+        set_active_document(source_path)
+        job = start_indexing_job(source_path)
+        return {**saved, "indexing": job}
+    except HTTPException:
+        raise
+    except EmbeddingError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (ValueError, OSError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.get("/api/documents/{source_name}/overview")
+def document_overview(source_name: str):
+    """Page/table counts, key facts and starter questions for one indexed report."""
+    overview = build_overview(source_name)
+    if overview is None:
+        raise HTTPException(status_code=404, detail="That report is not indexed.")
+    return overview
+
+
+@app.delete("/api/documents/{source_name}")
+def delete_indexed_document(source_name: str):
+    """Remove one report's file, vectors, and structured rows entirely."""
+    try:
+        delete_document(source_name)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return {"status": "deleted", "source_document": source_name}
+
+
+@app.get("/api/documents/jobs/{job_id}")
+def document_indexing_status(job_id: str):
+    """Return indexing stage and percentage for a previously submitted upload."""
+    job = get_indexing_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Indexing job not found; restart the upload to retry.")
+    return job
+
+
+# Serve raw report files so a cited page can be opened directly (e.g.
+# /reports/Report.pdf#page=12 jumps straight to that page in the browser's
+# built-in PDF viewer).
+app.mount("/reports", StaticFiles(directory=DOCUMENTS_DIR), name="reports")
+
+# Serve the existing browser UI from the same origin as the API.
+app.mount("/", StaticFiles(directory=WEB_ROOT, html=True), name="web")

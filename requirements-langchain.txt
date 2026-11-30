@@ -1,0 +1,15 @@
+# Optional dependencies for the LangChain demonstration variant only
+# (langchain_variant/). The production app (server.py, agent/, rag/) does
+# not import any of these and keeps working without them.
+#
+# Install with: pip install -r requirements-langchain.txt
+langchain-core>=0.3
+langchain-community>=0.3
+# EnsembleRetriever lives here as of langchain 1.0+, not in langchain.retrievers.
+langchain-classic>=1.0
+langchain-ollama>=0.2
+langchain-chroma>=0.2
+# The agent loop uses LangGraph's prebuilt agent, not legacy
+# langchain.agents.AgentExecutor (removed from recent `langchain` releases).
+langgraph>=0.2
+rank_bm25>=0.2

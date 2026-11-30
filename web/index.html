@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a0b08" />
+    <title>Lmkr — Local AI</title>
+    <script>try{var t=localStorage.getItem("theme");if(t==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}</script>
+    <link rel="stylesheet" href="/styles.css?v=26" />
+  </head>
+  <body>
+    <!-- FILES VIEW: the landing screen. No chat is shown until a report is
+         selected here and "Chat" is pressed - see app.js's showView(). -->
+    <div class="files-view" id="files-view">
+      <header class="files-header">
+        <span class="brand">
+          <span class="brand-mark" aria-hidden="true">✳</span>
+          <span>Lmkr</span>
+        </span>
+        <button type="button" class="icon-button theme-toggle" aria-label="Switch between dark and light theme" title="Switch theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>
+        </button>
+      </header>
+      <div class="files-body">
+        <div class="files-intro">
+          <h1>Your well reports</h1>
+          <p>Select a report to chat about just that report, or upload a new one.</p>
+          <button type="button" class="primary-button" id="open-upload">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Upload document
+          </button>
+        </div>
+        <div class="files-grid" id="files-grid"></div>
+      </div>
+    </div>
+
+    <!-- DELETE CONFIRMATION MODAL -->
+    <div class="modal-overlay" id="delete-modal" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+        <div class="modal-header">
+          <h2 id="delete-modal-title">Delete report?</h2>
+          <button type="button" class="icon-button" id="close-delete" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <p class="delete-modal-copy">
+          This permanently deletes <strong id="delete-modal-name"></strong> and its indexed data. This cannot be undone.
+        </p>
+        <div class="delete-modal-actions">
+          <button type="button" class="secondary-button" id="cancel-delete">Cancel</button>
+          <button type="button" class="danger-button" id="confirm-delete">Delete</button>
+        </div>
+        <p id="delete-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <!-- UPLOAD MODAL -->
+    <div class="modal-overlay" id="upload-modal" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
+        <div class="modal-header">
+          <h2 id="upload-modal-title">Upload a report</h2>
+          <button type="button" class="icon-button" id="close-upload" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <label class="file-picker" for="document-file">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" /></svg>
+          <span id="file-picker-label">Choose a PDF or DOCX</span>
+        </label>
+        <input id="document-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+        <button type="button" class="primary-button upload-button" id="upload-document">Save and index</button>
+        <progress id="upload-progress" max="100" value="0" hidden aria-label="Report indexing progress"></progress>
+        <p id="upload-status" role="status" aria-live="polite"></p>
+        <div class="upload-summary" id="upload-summary" hidden></div>
+      </div>
+    </div>
+
+    <!-- SOURCE VIEWER: opens a cited page with the matching text highlighted -->
+    <div class="modal-overlay" id="source-modal" hidden>
+      <div class="modal source-modal" role="dialog" aria-modal="true" aria-labelledby="source-title">
+        <div class="modal-header">
+          <h2 id="source-title">Source</h2>
+          <div class="source-nav">
+            <button type="button" class="icon-button" id="source-prev" aria-label="Previous page">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+            <span id="source-page-label">Page –</span>
+            <button type="button" class="icon-button" id="source-next" aria-label="Next page">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+            <a id="source-open-tab" class="source-open" target="_blank" rel="noopener">Open full PDF</a>
+          </div>
+          <button type="button" class="icon-button" id="close-source" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <p id="source-note" class="source-note" hidden></p>
+        <div class="source-stage" id="source-stage">
+          <div class="pdf-page" id="pdf-page">
+            <canvas id="pdf-canvas"></canvas>
+            <div class="textLayer" id="pdf-text-layer"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHAT VIEW: hidden until a report is selected from the files view. -->
+    <div class="app-shell chat-view" id="chat-view" hidden>
+      <aside class="sidebar">
+        <button type="button" class="back-link" id="back-to-files">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          All reports
+        </button>
+        <div class="chat-doc-pill" id="chat-doc-name" title="">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11v12a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V7Zm-3 3h3M5 13v6a1 1 0 0 0 1 1h2" /></svg>
+          <span id="chat-doc-name-text">—</span>
+        </div>
+        <button class="new-chat" id="new-chat" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          New chat
+        </button>
+
+        <div class="sidebar-section references">
+          <div class="sidebar-label">
+            <svg class="label-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10a1 1 0 0 1 1 1v16l-6-4-6 4V4a1 1 0 0 1 1-1Z" /></svg>
+            Reference pages
+          </div>
+          <div id="reference-content">
+            <p class="document-list-empty">Ask a question to see its cited pages here.</p>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <span class="footer-dot" aria-hidden="true"></span>
+          <span id="provider-label">POWERED BY OLLAMA</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <span class="mobile-brand">✳ <strong>Lmkr</strong></span>
+          <span class="status-pill topbar-model">
+            <span class="tiny-dot" aria-hidden="true"></span>
+            <span class="topbar-model-name">Local model</span>
+          </span>
+          <button type="button" class="icon-button theme-toggle" aria-label="Switch between dark and light theme" title="Switch theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>
+          </button>
+          <button class="icon-button" id="clear-chat" type="button" aria-label="Clear conversation" title="Clear conversation">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M5 7l1 13h12l1-13M9 7V4h6v3" /></svg>
+          </button>
+        </header>
+
+        <section class="conversation" id="conversation" aria-live="polite">
+          <div class="welcome" id="welcome">
+            <div class="welcome-icon" aria-hidden="true"><span>✳</span></div>
+            <p class="eyebrow">LMKR AI ASSISTANT</p>
+            <h1>A little intelligence.<br /><span>A lot of possibility.</span></h1>
+            <p class="welcome-copy" id="welcome-copy">Ask anything about this report. Everything runs locally on this device.</p>
+            <div class="suggestions" id="suggestions">
+              <button type="button" class="suggestion" data-prompt="What is the well name?">
+                <span class="suggestion-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-4 12.7V17a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-2.3A7 7 0 0 0 12 2ZM9 21h6" /></svg></span>
+                <span class="suggestion-text">What is the well name?</span>
+                <span class="suggestion-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></span>
+              </button>
+              <button type="button" class="suggestion" data-prompt="Summarize this report">
+                <span class="suggestion-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3v4M17 3v4M4 9h16M5 7h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" /></svg></span>
+                <span class="suggestion-text">Summarize this report</span>
+                <span class="suggestion-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></span>
+              </button>
+              <button type="button" class="suggestion" data-prompt="What is the total depth?">
+                <span class="suggestion-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c-1.8 0-3 1.4-3 3 0 .8.3 1.5.8 2.1C8.7 9 8 10.3 8 12c0 1.4.6 2.6 1.5 3.4-.3.5-.5 1-.5 1.6 0 1.7 1.3 3 3 3s3-1.3 3-3c0-.6-.2-1.1-.5-1.6.9-.8 1.5-2 1.5-3.4 0-1.7-.7-3-1.8-3.9.5-.6.8-1.3.8-2.1 0-1.6-1.2-3-3-3Z" /></svg></span>
+                <span class="suggestion-text">What is the total depth?</span>
+                <span class="suggestion-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></span>
+              </button>
+              <button type="button" class="suggestion" data-prompt="Were there any safety incidents?">
+                <span class="suggestion-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Zm10-13 3 3" /></svg></span>
+                <span class="suggestion-text">Were there any safety incidents?</span>
+                <span class="suggestion-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></span>
+              </button>
+            </div>
+          </div>
+          <div class="messages" id="messages"></div>
+        </section>
+
+        <div class="composer-wrap">
+          <form class="composer" id="chat-form">
+            <div class="mode-picker provider-picker provider-gemini" id="provider-picker">
+              <button type="button" class="mode-picker-button" id="provider-picker-button" aria-haspopup="true" aria-expanded="false" title="Choose which model writes the answer">
+                <span class="mode-picker-icon provider-icon" id="provider-picker-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.600-2.4-6.400-7-7 4.600-.6 6.400-2.400 7-7Z" /></svg></span>
+                <span id="provider-picker-label">Gemini</span>
+                <svg class="mode-picker-caret" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+              </button>
+              <div class="mode-menu" id="provider-menu" role="menu" hidden>
+                <button type="button" class="mode-menu-item active" data-provider="gemini" role="menuitemradio" aria-checked="true">
+                  <span class="mode-menu-icon provider-gemini-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.600-2.4-6.400-7-7 4.600-.6 6.400-2.400 7-7Z" /></svg></span>
+                  <span class="mode-menu-text">
+                    <strong>Google Gemini</strong>
+                    <small id="provider-gemini-note">Fast cloud model. Questions and retrieved passages are sent to Google.</small>
+                  </span>
+                  <span class="mode-menu-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                </button>
+                <button type="button" class="mode-menu-item" data-provider="ollama" role="menuitemradio" aria-checked="false">
+                  <span class="mode-menu-icon provider-ollama-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14v9H5zM9 8V5h6v3M9 12h.01M15 12h.01M9.500 15h5" /></svg></span>
+                  <span class="mode-menu-text">
+                    <strong>Ollama (local)</strong>
+                    <small>Runs entirely on this computer. Slower, nothing leaves the device.</small>
+                  </span>
+                  <span class="mode-menu-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                </button>
+              </div>
+            </div>
+            <div class="mode-picker" id="mode-picker">
+              <button type="button" class="mode-picker-button" id="mode-picker-button" aria-haspopup="true" aria-expanded="false">
+                <svg class="mode-picker-icon icon-smart" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z" /></svg>
+                <svg class="mode-picker-icon icon-llm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 13.8 8.4 19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z" /></svg>
+                <svg class="mode-picker-icon icon-langchain" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M9 15 15 9M8 13l-2 2a3 3 0 0 0 4 4l2-2M16 11l2-2a3 3 0 0 0-4-4l-2 2" /></svg>
+                <span id="mode-picker-label">LLM search</span>
+                <svg class="mode-picker-caret" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+              </button>
+              <div class="mode-menu" id="mode-menu" role="menu" hidden>
+                <button type="button" class="mode-menu-item" data-mode="smart" role="menuitemradio" aria-checked="false">
+                  <span class="mode-menu-icon icon-smart" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z" /></svg></span>
+                  <span class="mode-menu-text">
+                    <strong>Smart search</strong>
+                    <small>Answers directly from retrieved report text — no model call.</small>
+                  </span>
+                  <span class="mode-menu-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                </button>
+                <button type="button" class="mode-menu-item active" data-mode="llm" role="menuitemradio" aria-checked="true">
+                  <span class="mode-menu-icon icon-llm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 13.8 8.4 19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z" /></svg></span>
+                  <span class="mode-menu-text">
+                    <strong>LLM search</strong>
+                    <small>Model reads the retrieved evidence and writes the answer.</small>
+                  </span>
+                  <span class="mode-menu-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                </button>
+                <button type="button" class="mode-menu-item" data-mode="langchain" role="menuitemradio" aria-checked="false">
+                  <span class="mode-menu-icon icon-langchain" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 15 15 9M8 13l-2 2a3 3 0 0 0 4 4l2-2M16 11l2-2a3 3 0 0 0-4-4l-2 2" /></svg></span>
+                  <span class="mode-menu-text">
+                    <strong>LangChain (demo)</strong>
+                    <small>Experimental: answered by the separate LangChain agent instead.</small>
+                  </span>
+                  <span class="mode-menu-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
+                </button>
+              </div>
+            </div>
+            <textarea id="prompt" rows="1" placeholder="Message Llama…" aria-label="Message Llama"></textarea>
+            <button class="send-button" id="send-button" type="submit" aria-label="Send message" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-5 14-2-6-7-1Zm7 1 7-8" /></svg>
+            </button>
+          </form>
+          <p class="disclaimer">Llama can make mistakes. Verify important information.</p>
+        </div>
+      </main>
+    </div>
+    <script src="/vendor/pdf.min.js"></script>
+    <script src="/app.js?v=26" defer></script>
+  </body>
+</html>

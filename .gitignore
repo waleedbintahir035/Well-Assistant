@@ -1,0 +1,10 @@
+.env
+__pycache__/
+chroma_db/
+chroma_db_corrupt_backup/
+extracted_data/
+documents/
+.pytest_cache/
+*.pyc
+.vscode/
+.claude/
