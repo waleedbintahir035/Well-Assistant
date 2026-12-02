@@ -83,6 +83,31 @@ def status():
     return "Slack alerts are on."
 
 
+# --- description (used by the "Connected tools" panel) ------------------------
+
+ID = "slack"
+NAME = "Slack"
+PURPOSE = "Posts data-quality alerts to a channel."
+
+
+def server_spec():
+    """How to launch the server, or None when it can't be launched (no token or command)."""
+    config = _config()
+    if not (config["token"] and config["resolved"]):
+        return None
+    env = {key: value for key, value in os.environ.items() if key.startswith("SLACK_")}
+    return ServerSpec(command=config["resolved"], args=config["args"], env=env)
+
+
+def package():
+    return next((arg for arg in _config()["args"] if arg.startswith("@")), _config()["command"])
+
+
+def actions():
+    """[(what we use it for, configured tool name, name patterns)]"""
+    return [("Post an alert", _config()["tool"], _TOOL_PATTERNS)]
+
+
 # --- sending ----------------------------------------------------------------
 
 def post_message(text):

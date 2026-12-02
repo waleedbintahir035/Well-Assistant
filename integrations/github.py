@@ -84,6 +84,34 @@ def status():
     return "GitHub issues are on."
 
 
+# --- description (used by the "Connected tools" panel) ------------------------
+
+ID = "github"
+NAME = "GitHub"
+PURPOSE = "Opens one tracking issue per report and adds later findings as comments."
+
+
+def server_spec():
+    """How to launch the server, or None when it can't be launched (no token or command)."""
+    config = _config()
+    if not (config["token"] and config["resolved"]):
+        return None
+    return _spec(config)
+
+
+def package():
+    return next((arg for arg in _config()["args"] if arg.startswith("@")), _config()["command"])
+
+
+def actions():
+    """[(what we use it for, configured tool name, name patterns)]"""
+    config = _config()
+    return [
+        ("Open an issue", config["create_tool"], _CREATE_PATTERNS),
+        ("Comment on an issue", config["comment_tool"], _COMMENT_PATTERNS),
+    ]
+
+
 # --- text -------------------------------------------------------------------
 
 def _rows(findings):

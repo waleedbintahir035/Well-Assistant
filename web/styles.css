@@ -26,7 +26,10 @@
   --ease: cubic-bezier(.2, .7, .3, 1);
   font-family: var(--font-sans);
   color: var(--text);
-  background: var(--bg);
+  background:
+    radial-gradient(1100px 580px at 12% -8%, rgba(183, 243, 107, .05), transparent 60%),
+    radial-gradient(900px 520px at 102% 105%, rgba(167, 184, 255, .045), transparent 60%),
+    var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
@@ -36,10 +39,8 @@
 html, body { height: 100%; }
 body {
   margin: 0; min-width: 320px; overflow: hidden;
-  background:
-    radial-gradient(1100px 580px at 12% -8%, rgba(183, 243, 107, .05), transparent 60%),
-    radial-gradient(900px 520px at 102% 105%, rgba(167, 184, 255, .045), transparent 60%),
-    var(--bg);
+  /* The page background lives on :root so the starfield can sit between it and the app. */
+  background: transparent;
 }
 button, textarea, input { font: inherit; }
 button { color: inherit; }
@@ -506,3 +507,55 @@ h1 span { color: var(--muted); }
 .anomaly-hint { margin-top: 4px; font-size: 11px; color: var(--muted); }
 .summary-chip.warn { background: rgba(240, 160, 141, .15); color: var(--danger); }
 .upload-summary .anomaly-warning { margin: 0 0 12px; }
+
+/* The search-mode and model pickers are hidden from the chat bar. */
+.mode-picker[hidden] { display: none !important; }
+
+/* Connected tools panel */
+.tools-button {
+  display: inline-flex; align-items: center; gap: 7px; height: 33px; padding: 0 12px; margin-left: auto;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer; transition: .16s var(--ease);
+}
+.tools-button:hover { background: var(--surface-hover); color: var(--text); }
+.tools-button svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tools-button + .theme-toggle { margin-left: 8px; }
+.sidebar-tools { margin: 0 0 10px; width: 100%; justify-content: center; }
+.tools-modal { width: min(100%, 640px); max-height: 88vh; overflow-y: auto; }
+.tools-intro { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+.tools-list { display: grid; gap: 12px; }
+.tool-card { padding: 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-raised); }
+.tool-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tool-card h3 { margin: 0; font-size: 14px; color: var(--text); }
+.tool-state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.tool-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.tool-state.ok { color: var(--green); }
+.tool-state.ok::before { background: var(--green); }
+.tool-state.bad { color: var(--danger); }
+.tool-state.bad::before { background: var(--danger); }
+.tool-state.busy::before { animation: pulse 1s ease-in-out infinite; }
+.tool-card .tool-package { margin: 8px 0 2px; color: var(--muted); font-size: 11.5px; font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.tool-card .tool-purpose { margin: 0 0 4px; color: var(--text-2); font-size: 12.5px; }
+.tool-card .tool-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.tool-card .tool-error { margin: 8px 0 0; color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+.tool-uses { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.tool-uses span { padding: 4px 9px; border-radius: 999px; background: var(--surface-hover); color: var(--text-body); font-size: 11.5px; }
+.tool-uses b { color: var(--green); font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; }
+.tool-names { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; max-height: 190px; overflow-y: auto; }
+.tool-names li { display: grid; grid-template-columns: minmax(150px, 38%) 1fr; gap: 10px; font-size: 11.5px; color: var(--muted); }
+.tool-names code { color: var(--text-body); font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.tool-names li.used code { color: var(--green); font-weight: 700; }
+.tool-names li.used::after { content: none; }
+.tools-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+@keyframes pulse { 50% { opacity: .25; } }
+
+/* LMKR logo branding */
+.brand-logo { width: 34px; height: 34px; border-radius: 9px; display: block; box-shadow: 0 3px 14px rgba(0, 0, 0, .35); }
+.brand-logo.small { width: 24px; height: 24px; border-radius: 6px; box-shadow: none; }
+.welcome-icon { overflow: visible; background: none; border: 0; width: 64px; height: 64px; }
+.welcome-icon img { width: 100%; height: 100%; border-radius: 16px; display: block; }
+.message-avatar.brand-avatar { background: url("/assets/lmkr-logo.png") center / cover no-repeat; border-color: transparent; }
+
+/* Starfield behind the app (dark theme only) */
+#starfield { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+:root[data-theme="light"] #starfield { display: none; }

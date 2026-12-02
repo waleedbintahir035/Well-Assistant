@@ -49,9 +49,10 @@ let chatsByDocument = JSON.parse(sessionStorage.getItem("chatsByDocument") || "{
 let chatId = null;
 let history = [];
 let busy = false;
-let searchMode = sessionStorage.getItem("searchMode") || "llm";
+// The mode and model pickers are hidden: the app always uses LLM search and the default model.
+let searchMode = "llm";
 // Which model backend writes answers ("gemini" | "ollama"); set from /health.
-let provider = sessionStorage.getItem("provider") || null;
+let provider = null;
 let providerInfo = null;
 // The report the current chat is scoped to. Nothing in the chat view can
 // run until this is set - selectDocument() is the only thing that sets it,
@@ -420,7 +421,7 @@ function setSearchMode(mode) {
   sessionStorage.setItem("searchMode", mode);
   modePicker.classList.toggle("mode-smart", mode === "smart");
   // Smart Search never calls a model, so there is nothing to choose.
-  providerPicker.hidden = mode === "smart";
+  providerPicker.hidden = true; // the model picker is not shown
   modePicker.classList.toggle("mode-llm", mode === "llm");
   modePicker.classList.toggle("mode-langchain", mode === "langchain");
   document.querySelectorAll(".mode-picker-icon").forEach((icon) => {
@@ -468,7 +469,8 @@ function addMessage(role, content, className = "", meta = null) {
   message.className = `message ${role} ${className}`.trim();
   const avatar = document.createElement("span");
   avatar.className = "message-avatar";
-  avatar.textContent = role === "assistant" ? "✳" : "YOU";
+  if (role === "assistant") avatar.classList.add("brand-avatar");
+  else avatar.textContent = "YOU";
   const wrap = document.createElement("div");
   wrap.className = "message-content";
   const body = document.createElement("div");
@@ -513,7 +515,7 @@ function addThinkingIndicator() {
   message.className = "message assistant loading";
   const avatar = document.createElement("span");
   avatar.className = "message-avatar";
-  avatar.textContent = "✳";
+  avatar.classList.add("brand-avatar");
   const wrap = document.createElement("div");
   wrap.className = "message-content";
   const dots = document.createElement("div");
@@ -541,7 +543,7 @@ function createProgressTracker() {
   message.className = "message assistant loading";
   const avatar = document.createElement("span");
   avatar.className = "message-avatar";
-  avatar.textContent = "✳";
+  avatar.classList.add("brand-avatar");
   const wrap = document.createElement("div");
   wrap.className = "message-content";
   const list = document.createElement("ul");
@@ -1453,3 +1455,105 @@ if (selectedDocument) {
   showView("files");
   renderFilesGrid();
 }
+
+
+// --- Connected tools panel ---------------------------------------------------
+// Shows each MCP server the app uses and the tools it offers. Checking only lists
+// tools (the server is started, asked, and closed); nothing is sent to Slack/GitHub.
+
+const toolsModal = document.querySelector("#tools-modal");
+const toolsList = document.querySelector("#tools-list");
+const toolCards = new Map();
+
+function makeEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function renderToolCard(service, result, checking) {
+  const card = toolCards.get(service.id) || makeEl("div", "tool-card");
+  toolCards.set(service.id, card);
+  card.replaceChildren();
+  const head = makeEl("div", "tool-card-head");
+  head.append(makeEl("h3", "", service.name));
+  let state;
+  if (checking) state = makeEl("span", "tool-state busy", "Connecting to the MCP server...");
+  else if (result && result.connected) state = makeEl("span", "tool-state ok", `Connected (${result.seconds}s)`);
+  else if (result) state = makeEl("span", "tool-state bad", "Not connected");
+  else state = makeEl("span", "tool-state", "Not checked");
+  head.append(state);
+  card.append(head, makeEl("p", "tool-package", service.package), makeEl("p", "tool-purpose", service.purpose));
+  card.append(makeEl("p", "tool-note", service.active ? "Alerts to this service are on." : service.status));
+  if (result && !result.connected) card.append(makeEl("p", "tool-error", result.error));
+  if (result && result.connected) {
+    const used = new Set(result.uses.map((item) => item.tool).filter(Boolean));
+    const uses = makeEl("div", "tool-uses");
+    result.uses.forEach((item) => {
+      const chip = makeEl("span", "", `${item.action}: `);
+      chip.append(makeEl("b", "", item.tool || "no matching tool"));
+      uses.append(chip);
+    });
+    card.append(uses);
+    const names = makeEl("ul", "tool-names");
+    result.tools.forEach((tool) => {
+      const row = makeEl("li", used.has(tool.name) ? "used" : "");
+      row.append(makeEl("code", "", tool.name), makeEl("span", "", tool.description));
+      names.append(row);
+    });
+    card.append(makeEl("p", "tool-note", `${result.tools.length} tools offered by this server. The ones this app uses are in green.`), names);
+  }
+  return card;
+}
+
+async function checkService(service) {
+  renderToolCard(service, null, true);
+  try {
+    const response = await fetch(`/api/integrations/${encodeURIComponent(service.id)}/check`, { method: "POST" });
+    if (!response.ok) throw new Error("The check failed.");
+    renderToolCard(service, await response.json(), false);
+  } catch (error) {
+    renderToolCard(service, { connected: false, error: error.message || "The check failed." }, false);
+  }
+}
+
+async function openToolsPanel() {
+  toolsModal.hidden = false;
+  toolsList.replaceChildren(makeEl("p", "tools-intro", "Loading..."));
+  try {
+    const response = await fetch("/api/integrations");
+    if (!response.ok) {
+      throw new Error(response.status === 404
+        ? "The server is running an older version of the app. Restart the server and try again."
+        : "Could not load the services.");
+    }
+    const { services } = await response.json();
+    toolsList.replaceChildren();
+    toolCards.clear();
+    services.forEach((service) => {
+      toolsList.append(renderToolCard(service, null, false));
+      if (service.can_check) checkService(service);
+      else renderToolCard(service, { connected: false, error: service.status }, false);
+    });
+    toolsModal.services = services;
+  } catch (error) {
+    toolsList.replaceChildren(makeEl("p", "tool-error", error.message));
+  }
+}
+
+function closeToolsPanel() {
+  toolsModal.hidden = true;
+}
+
+document.querySelectorAll("[data-open-tools]").forEach((button) => button.addEventListener("click", openToolsPanel));
+document.querySelector("#close-tools").addEventListener("click", closeToolsPanel);
+document.querySelector("#tools-refresh").addEventListener("click", () => {
+  (toolsModal.services || []).filter((service) => service.can_check).forEach(checkService);
+});
+toolsModal.addEventListener("click", (event) => {
+  if (event.target === toolsModal) closeToolsPanel();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !toolsModal.hidden) closeToolsPanel();
+});

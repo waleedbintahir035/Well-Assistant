@@ -36,3 +36,19 @@ def call_tool(spec, choose_tool, build_arguments, timeout=DEFAULT_TIMEOUT_SECOND
     Raises McpError / TimeoutError on failure.
     """
     return asyncio.run(asyncio.wait_for(_call(spec, choose_tool, build_arguments), timeout))
+
+
+async def _list(spec):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    parameters = StdioServerParameters(command=spec.command, args=list(spec.args), env=dict(spec.env))
+    async with stdio_client(parameters) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            return (await session.list_tools()).tools
+
+
+def list_tools(spec, timeout=DEFAULT_TIMEOUT_SECONDS):
+    """Connect and return the server's tools without calling any of them. Blocking."""
+    return asyncio.run(asyncio.wait_for(_list(spec), timeout))

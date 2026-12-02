@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import llm_gemini
+from integrations import registry
 from agent import run_agent
 from rag import progress
 from rag.embeddings import EmbeddingError
@@ -202,7 +203,22 @@ class ChatRequest(BaseModel):
     provider: Literal["gemini", "ollama"] | None = None
 
 
-app = FastAPI(title="Local Llama Chat API")
+app = FastAPI(title="LMKR Well Report Assistant API")
+
+
+@app.get("/api/integrations")
+def integrations_overview():
+    """Which outside services (MCP servers) are set up, without connecting to them."""
+    return {"services": registry.overview()}
+
+
+@app.post("/api/integrations/{service_id}/check")
+def integrations_check(service_id: str):
+    """Connect to one service's MCP server and list its tools. Sends nothing to the service."""
+    try:
+        return registry.check(service_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown service.")
 
 
 @app.get("/health")
