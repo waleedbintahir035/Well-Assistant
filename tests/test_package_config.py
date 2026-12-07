@@ -263,3 +263,23 @@ class CliSettingsTests(unittest.TestCase):
             cli._set_setting(path, "SLACK_ALERTS", "on")
             cli._set_setting(path, "NEW_KEY", "x")
             self.assertEqual(path.read_text(encoding="utf-8").splitlines(), ["SLACK_ALERTS=on", "OTHER=1", "NEW_KEY=x"])
+
+
+class ConfigEditTests(unittest.TestCase):
+    def test_creates_the_file_and_opens_the_editor_without_a_hardcoded_path(self):
+        from well_reports_mcp import cli
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "sub" / "settings.env"
+            with mock.patch("subprocess.Popen") as popen,                     mock.patch.dict(os.environ, {"WELL_ENV_FILE": str(target), "EDITOR": "myeditor"}, clear=False):
+                self.assertEqual(cli.main(["config", "edit"]), 0)
+            self.assertTrue(target.is_file())
+            self.assertIn("SLACK_BOT_TOKEN", target.read_text(encoding="utf-8"))
+            self.assertEqual(popen.call_args.args[0], ["myeditor", str(target)])
+
+    def test_reports_the_path_when_no_editor_can_start(self):
+        from well_reports_mcp import cli
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "s.env"
+            with mock.patch("subprocess.Popen", side_effect=OSError),                     mock.patch.dict(os.environ, {"WELL_ENV_FILE": str(target), "EDITOR": "x"}, clear=False):
+                self.assertEqual(cli.main(["config", "edit"]), 1)
+

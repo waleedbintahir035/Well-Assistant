@@ -30,10 +30,10 @@ When a report contains values that cannot be right (a base depth shallower than 
 You only add your own settings. Needs [Node.js](https://nodejs.org) (the Slack and GitHub MCP servers run through `npx`).
 
 ```
-well-reports config init      # writes a template and prints its location
+well-reports config edit      # opens the settings file in your editor (creates it first if needed)
 ```
 
-Edit that file and fill in what you use:
+Fill in what you use (remove the `#` in front of those lines). You never need to know where the file is. To change one value without opening it: `well-reports config set KEY VALUE`.
 
 ```
 SLACK_BOT_TOKEN=xoxb-...

@@ -7,6 +7,7 @@
     well-reports config init                     write a settings template (Slack / GitHub alerts)
     well-reports config path                     show which settings file is used
     well-reports config check [--connect]        show whether Slack and GitHub alerts are on
+    well-reports config edit                     open the settings file in your editor (creates it if missing)
     well-reports config show                     print the settings file (tokens hidden)
     well-reports config set KEY VALUE            change one setting, e.g. SLACK_ALERTS off
     well-reports alerts list                     alerts waiting for approval (ALERT_APPROVAL=ask)
@@ -137,6 +138,44 @@ def _alerts(args):
     return 0
 
 
+def _editor_command(path):
+    """The command that opens `path` in the user's editor on this system."""
+    import os
+    import shutil
+
+    chosen = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if chosen:
+        import shlex
+        return [*shlex.split(chosen, posix=(os.name != "nt")), str(path)]
+    if sys.platform.startswith("win"):
+        return ["notepad", str(path)]
+    if sys.platform == "darwin":
+        return ["open", "-t", str(path)]
+    for name in ("xdg-open", "nano", "vi"):
+        if shutil.which(name):
+            return [name, str(path)]
+    return None
+
+
+def _edit_settings(target):
+    import subprocess
+
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(TEMPLATE, encoding="utf-8")
+        print(f"Created {target}")
+    command = _editor_command(target)
+    try:
+        if command is None:
+            raise OSError("no editor found")
+        subprocess.Popen(command)
+    except OSError:
+        print(f"Could not open an editor. Edit this file yourself: {target}")
+        return 1
+    print(f"Opened {target}. Save it, then run: well-reports config check")
+    return 0
+
+
 def _config(args):
     import envfile
 
@@ -156,6 +195,8 @@ def _config(args):
             print(f"Created {target}")
             print("Uncomment and fill in the Slack and/or GitHub lines, then run: well-reports config check")
         return 0
+    if args.action == "edit":
+        return _edit_settings(target)
     if args.action == "show":
         if not target.is_file():
             print(f"No settings file yet. Run: well-reports config init  ({target})")
@@ -196,7 +237,7 @@ def main(argv=None):
     commands.add_parser("where", help="show where data is stored").set_defaults(run=_where)
 
     config = commands.add_parser("config", help="Slack / GitHub alert settings")
-    config.add_argument("action", choices=["init", "path", "check", "show", "set"])
+    config.add_argument("action", choices=["init", "edit", "path", "check", "show", "set"])
     config.add_argument("key", nargs="?", help="with set: the setting name")
     config.add_argument("value", nargs="?", help="with set: the new value")
     config.add_argument("--connect", action="store_true", help="with check: start each MCP server and list its tools")

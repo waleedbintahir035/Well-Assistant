@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "well-reports-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "Read-only MCP server giving AI clients page-cited evidence from locally indexed well reports"
 readme = "README_PYPI.md"
 requires-python = ">=3.10"
