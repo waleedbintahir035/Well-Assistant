@@ -3,6 +3,7 @@
 import logging
 import queue
 import threading
+import time
 
 log = logging.getLogger("llama_chat.integrations")
 
@@ -34,3 +35,11 @@ class BackgroundWorker:
                 log.exception("%s job failed", self._name)
             finally:
                 done.set()
+                self._queue.task_done()
+
+    def drain(self, timeout=30):
+        """Wait until every queued job has finished (so a short-lived process can exit without losing alerts)."""
+        deadline = time.monotonic() + timeout
+        while self._queue.unfinished_tasks and time.monotonic() < deadline:
+            time.sleep(0.1)
+        return not self._queue.unfinished_tasks

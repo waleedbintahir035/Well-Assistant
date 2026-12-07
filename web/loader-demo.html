@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Loader preview</title>
+  <style>
+    :root {
+      --ground-color: #4a2f13;
+      --drill-color: #718096;
+      --water-color: #3182ce;
+    }
+
+    body {
+      background: #1a202c;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      font-family: sans-serif;
+    }
+
+    .loader-container { text-align: center; }
+
+    /* The Well Shaft Cylinder */
+    .well-shaft {
+      width: 80px;
+      height: 200px;
+      margin: 0 auto;
+      background: linear-gradient(to bottom, #2d3748, var(--ground-color));
+      border: 4px solid #4a5568;
+      border-radius: 0 0 12px 12px;
+      position: relative;
+      overflow: hidden;
+      box-shadow: inset 0 0 20px rgba(0,0,0,0.6);
+    }
+
+    /* The Digging Assembly */
+    .drill-bit {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      /* Animate the mechanical digging/drilling vibration */
+      animation: jitter 0.15s infinite alternate linear;
+    }
+
+    .drill-shaft {
+      width: 8px;
+      height: 120px;
+      background: linear-gradient(90deg, #a0aec0, #4a5568);
+    }
+
+    .drill-head {
+      width: 0;
+      height: 0;
+      border-left: 20px solid transparent;
+      border-right: 20px solid transparent;
+      /* Pointy bit facing down */
+      border-top: 25px solid var(--drill-color);
+    }
+
+    /* Water layer revealed at the bottom */
+    .water-layer {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 0px; /* Controlled via JS */
+      background: var(--water-color);
+      opacity: 0.8;
+      transition: height 0.1s linear;
+    }
+
+    .loader-text {
+      color: #e2e8f0;
+      margin-top: 15px;
+      font-size: 1.1rem;
+      letter-spacing: 1px;
+    }
+
+    /* CSS Keyframes for mechanical vibration */
+    @keyframes jitter {
+      0% { transform: translate(-50%, 0) rotate(-1deg); }
+      100% { transform: translate(-52%, 2px) rotate(1deg); }
+    }
+
+    /* Preview-only: replay button */
+    .replay {
+      margin-top: 28px; padding: 8px 18px; border: 1px solid #4a5568; border-radius: 8px;
+      background: transparent; color: #e2e8f0; font-size: 13px; cursor: pointer;
+    }
+    .replay:hover { background: #2d3748; }
+  </style>
+</head>
+<body>
+  <div class="loader-container" id="loader">
+    <div class="well-shaft">
+      <!-- The digging machine / drill bit -->
+      <div class="drill-bit">
+        <div class="drill-head"></div>
+        <div class="drill-shaft"></div>
+      </div>
+      <!-- Water table indicator at the bottom -->
+      <div class="water-layer"></div>
+    </div>
+    <p class="loader-text">Digging Well... <span id="progress">0</span>%</p>
+  </div>
+  <button type="button" class="replay" id="replay">Replay</button>
+
+  <script>
+    const drill = document.querySelector('.drill-bit');
+    const water = document.querySelector('.water-layer');
+    const progressText = document.getElementById('progress');
+    const loaderContainer = document.getElementById('loader');
+
+    let digInterval = null;
+
+    function startDigging() {
+      clearInterval(digInterval);
+      let progress = 0;
+      // reset to the starting state (used by Replay)
+      loaderContainer.style.transition = 'none';
+      loaderContainer.style.opacity = '1';
+      drill.style.top = '0%';
+      water.style.height = '0px';
+      progressText.textContent = '0';
+
+      digInterval = setInterval(() => {
+        progress += 1;
+        progressText.textContent = progress;
+
+        // 1. Move the drill deeper into the shaft as progress increases
+        // Max travel distance is roughly 60% of the container height
+        let drillDepth = progress * 0.6;
+        drill.style.top = `${drillDepth}%`;
+
+        // 2. Start filling up with water after digging past 60% depth
+        if (progress > 60) {
+          let waterHeight = (progress - 60) * 1.2; // scaling factor
+          water.style.height = `${waterHeight}px`;
+        }
+
+        // 3. Complete state
+        if (progress >= 100) {
+          clearInterval(digInterval);
+          progressText.textContent = '100';
+
+          // Hide the loader seamlessly after a brief delay
+          setTimeout(() => {
+            loaderContainer.style.transition = 'opacity 0.5s ease';
+            loaderContainer.style.opacity = '0';
+          }, 500);
+        }
+      }, 50); // Speed modifier (lower = faster digging)
+    }
+
+    document.getElementById('replay').addEventListener('click', startDigging);
+    startDigging();
+  </script>
+</body>
+</html>

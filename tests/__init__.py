@@ -10,6 +10,7 @@ so this module is imported first.
 import os
 
 os.environ["LLM_PROVIDER"] = "ollama"  # tests never call the hosted model
+os.environ["WELL_SKIP_WARMUP"] = "1"  # no background model loading during tests
 import tempfile
 
 _TEST_ROOT = tempfile.mkdtemp(prefix="well-report-tests-")

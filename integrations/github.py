@@ -22,6 +22,7 @@ import os
 import envfile
 from alerts import store
 
+from . import approvals, switches
 from .mcp import (
     BackgroundWorker, McpError, SendGuard, ServerSpec, call_tool, find_parameter,
     parse_args, pick_tool, resolve_command,
@@ -47,11 +48,23 @@ _COMMENT_PATTERNS = [(("comment",), ("list", "get", "update", "delete")), (("iss
 
 # --- configuration ----------------------------------------------------------
 
+def _switch():
+    """The user's choice in the app wins; otherwise GITHUB_ISSUES must be on."""
+    chosen = switches.get("github")
+    if chosen is not None:
+        return chosen
+    return os.environ.get("GITHUB_ISSUES", "").strip().lower() == "on"
+
+
+def switched_on():
+    return _config()["switch"]
+
+
 def _config():
     command = os.environ.get("GITHUB_MCP_COMMAND", "").strip() or "npx"
     owner, _, repo = os.environ.get("GITHUB_REPO", "").strip().partition("/")
     return {
-        "switch": os.environ.get("GITHUB_ISSUES", "").strip().lower() == "on",
+        "switch": _switch(),
         "token": os.environ.get("GITHUB_PERSONAL_ACCESS_TOKEN", "").strip(),
         "owner": owner, "repo": repo,
         "command": command,
@@ -76,7 +89,7 @@ def enabled():
 def status():
     config = _config()
     if not config["switch"]:
-        return "GitHub issues are off: set GITHUB_ISSUES=on to turn them on."
+        return "GitHub issues are switched off. Turn them on in the app, or set GITHUB_ISSUES=on."
     if not (config["token"] and config["owner"] and config["repo"]):
         return "GitHub issues are off: GITHUB_PERSONAL_ACCESS_TOKEN and GITHUB_REPO (owner/repo) are not set."
     if not config["resolved"]:
@@ -222,7 +235,20 @@ def submit(report, findings, kind="answer"):
     """Queue the findings if GitHub is on. Returns an Event, or None when off."""
     if not findings or not enabled():
         return None
+    if approvals.required():
+        approvals.hold(ID, report, store.unsent(findings, ID), kind)
+        return None
     return _worker.submit(report, findings, kind)
+
+
+def send_now(report, findings, kind="answer"):
+    """Queue an alert that a person has approved (skips the ask-first check)."""
+    return _worker.submit(report, findings, kind)
+
+
+def flush(timeout=30):
+    """Wait for queued alerts to be sent."""
+    return _worker.drain(timeout)
 
 
 def reset_state():

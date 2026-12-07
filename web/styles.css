@@ -527,6 +527,12 @@ h1 span { color: var(--muted); }
 .tool-card { padding: 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-raised); }
 .tool-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tool-card h3 { margin: 0; font-size: 14px; color: var(--text); }
+.tool-switch { margin-left: auto; position: relative; width: 38px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-hover); cursor: pointer; transition: background .15s; }
+.tool-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+.tool-switch[aria-checked="true"] { background: var(--green); border-color: var(--green); }
+.tool-switch[aria-checked="true"]::after { transform: translateX(16px); background: #fff; }
+.tool-switch:disabled { opacity: .6; cursor: progress; }
+.tool-switch:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .tool-state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .tool-state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .tool-state.ok { color: var(--green); }
@@ -559,3 +565,41 @@ h1 span { color: var(--muted); }
 /* Starfield behind the app (dark theme only) */
 #starfield { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
 :root[data-theme="light"] #starfield { display: none; }
+
+/* Recent chats list in the sidebar */
+.recent-chats { display: grid; gap: 4px; margin-top: 8px; }
+.recent-chat { display: flex; align-items: center; border-radius: 8px; }
+.recent-chat:hover, .recent-chat.active { background: var(--surface-hover); }
+.recent-chat-open {
+  flex: 1; min-width: 0; padding: 7px 9px; border: 0; background: none; color: var(--text-2);
+  font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.recent-chat.active .recent-chat-open { color: var(--text); font-weight: 600; }
+.recent-chat-delete {
+  width: 24px; height: 24px; margin-right: 4px; border: 0; border-radius: 6px; background: none;
+  color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; opacity: 0;
+}
+.recent-chat:hover .recent-chat-delete { opacity: 1; }
+.recent-chat-delete:hover { color: var(--danger); }
+
+/* Ask before sending */
+.approval-box { margin: 0 0 14px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.approval-head { display: flex; align-items: center; gap: 12px; }
+.approval-label { display: flex; flex-direction: column; gap: 2px; flex: 1; font-size: 13px; }
+.approval-label span { color: var(--muted); }
+.approval-row { display: flex; align-items: center; gap: 8px; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--border); }
+.approval-text { display: flex; flex-direction: column; gap: 2px; flex: 1; font-size: 12.5px; min-width: 0; }
+.approval-text span { color: var(--muted); overflow-wrap: anywhere; }
+.tools-badge { margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--green); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+/* Settings sidebar */
+.settings-overlay { place-items: stretch end; padding: 0; }
+.settings-drawer { width: min(400px, 100%); height: 100%; overflow-y: auto; padding: 18px 20px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgba(0,0,0,.35); }
+.settings-nav { display: flex; gap: 4px; margin: 12px 0 14px; border-bottom: 1px solid var(--border); }
+.settings-nav button { padding: 8px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.settings-nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--green); }
+.settings-pane[hidden] { display: none; }
+.settings-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.settings-row-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; font-size: 13px; }
+.settings-row-text span { color: var(--muted); overflow-wrap: anywhere; }
+.settings-row .tool-switch { margin-left: 0; flex: none; }

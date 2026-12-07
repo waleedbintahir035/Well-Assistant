@@ -7,4 +7,9 @@ documents/
 .pytest_cache/
 *.pyc
 .vscode/
-.claude/
+.claude/*
+!.claude/settings.json
+
+*.egg-info/
+build/
+dist/

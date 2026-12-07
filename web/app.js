@@ -304,6 +304,8 @@ function selectDocument(filename) {
   loadChatFor(filename);
   messagesElement.replaceChildren();
   renderHistory();
+  restoreFromServer(filename);
+  warmModel();
   showReferencesPlaceholder(
     searchMode === "smart"
       ? "Ask a question to see its cited pages here."
@@ -462,6 +464,7 @@ function saveHistory() {
   if (!selectedDocument) return;
   chatsByDocument[selectedDocument] = { chatId, history };
   persistChats();
+  scheduleServerSave();
 }
 
 function addMessage(role, content, className = "", meta = null) {
@@ -1437,6 +1440,201 @@ document.querySelectorAll(".theme-toggle").forEach((button) => {
   });
 });
 
+// --- Saved chats -------------------------------------------------------------
+// Chats are also saved on the server (SQLite) so they survive closing the browser.
+// There is no login: a random id kept in this browser says which chats are yours.
+// If the server can't be reached, the app keeps working from sessionStorage.
+
+const fallbackClientId = crypto.randomUUID();
+let serverSaveTimer = null;
+
+function getClientId() {
+  try {
+    let id = localStorage.getItem("clientId");
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem("clientId", id);
+    }
+    return id;
+  } catch (error) {
+    return fallbackClientId;
+  }
+}
+
+function scheduleServerSave() {
+  window.clearTimeout(serverSaveTimer);
+  serverSaveTimer = window.setTimeout(saveToServer, 700);
+}
+
+async function saveToServer() {
+  if (!selectedDocument || !history.length) return;
+  try {
+    await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: getClientId(),
+        document: selectedDocument,
+        messages: history.map(({ role, content, mode, meta }) => ({ role, content, mode, meta })),
+      }),
+    });
+    chatCache.latest[selectedDocument] = { id: chatId, document: selectedDocument, messages: history.slice() };
+    writeChatCache();
+    refreshRecentChats();
+  } catch (error) {
+    // Offline or the server is restarting: the browser copy still holds the chat.
+  }
+}
+
+function showChat(chat) {
+  chatId = chat.id;
+  history = chat.messages;
+  chatsByDocument[selectedDocument] = { chatId, history };
+  persistChats();
+  messagesElement.replaceChildren();
+  renderHistory();
+  renderRecentChats();
+}
+
+// The saved chats are fetched once, when the page opens, and kept for as long as the
+// tab is open (sessionStorage). Opening a report then shows its chat without waiting
+// for the server; the list is refreshed from the server in the background.
+function readChatCache() {
+  try {
+    return JSON.parse(sessionStorage.getItem("chatCache") || "null") || { chats: [], latest: {} };
+  } catch (error) {
+    return { chats: [], latest: {} };
+  }
+}
+
+let chatCache = readChatCache();
+
+function writeChatCache() {
+  try {
+    sessionStorage.setItem("chatCache", JSON.stringify(chatCache));
+  } catch (error) {
+    // Storage full or blocked: the cache just isn't kept.
+  }
+}
+
+async function prefetchChats() {
+  try {
+    const response = await fetch(`/api/chat-bootstrap?client_id=${getClientId()}`);
+    if (!response.ok) return;
+    chatCache = await response.json();
+    writeChatCache();
+    if (selectedDocument) {
+      renderRecentChats();
+      if (!history.length && !busy) restoreFromServer(selectedDocument);
+    }
+  } catch (error) {
+    // Offline: whatever is already cached keeps working.
+  }
+}
+
+// A fresh browser (or a closed one) has no local chat: bring back the latest saved one.
+async function restoreFromServer(filename) {
+  renderRecentChats();
+  refreshRecentChats();
+  if (history.length) return;
+  const cached = chatCache.latest[filename];
+  if (cached) {
+    if (selectedDocument === filename && !history.length && !busy) showChat(cached);
+    return;
+  }
+  try {
+    const listed = await fetch(`/api/chats?client_id=${getClientId()}&document=${encodeURIComponent(filename)}`);
+    if (!listed.ok) return;
+    const { chats } = await listed.json();
+    if (!chats.length) return;
+    const response = await fetch(`/api/chats/${chats[0].id}?client_id=${getClientId()}`);
+    if (!response.ok) return;
+    const chat = await response.json();
+    // The user may have started typing while this loaded.
+    if (selectedDocument !== filename || history.length || busy) return;
+    showChat(chat);
+  } catch (error) {
+    // Nothing saved, or no connection: start fresh as before.
+  }
+}
+
+async function openSavedChat(id) {
+  if (busy || id === chatId) return;
+  try {
+    const response = await fetch(`/api/chats/${id}?client_id=${getClientId()}`);
+    if (!response.ok) throw new Error("not found");
+    showChat(await response.json());
+  } catch (error) {
+    refreshRecentChats();
+  }
+}
+
+async function deleteSavedChat(id) {
+  if (busy) return;
+  try {
+    await fetch(`/api/chats/${id}?client_id=${getClientId()}`, { method: "DELETE" });
+  } catch (error) {
+    return;
+  }
+  chatCache.chats = chatCache.chats.filter((chat) => chat.id !== id);
+  Object.keys(chatCache.latest).forEach((name) => {
+    if (chatCache.latest[name].id === id) delete chatCache.latest[name];
+  });
+  writeChatCache();
+  if (id === chatId) newChat();
+  renderRecentChats();
+}
+
+// Draws the sidebar list from the cache (instant, no network).
+function renderRecentChats() {
+  const section = document.querySelector("#recent-chats-section");
+  const list = document.querySelector("#recent-chats");
+  if (!section || !list || !selectedDocument) return;
+  const chats = chatCache.chats.filter((chat) => chat.document === selectedDocument);
+  section.hidden = chats.length === 0;
+  list.replaceChildren(...chats.slice(0, 8).map((chat) => {
+    const row = document.createElement("div");
+    row.className = `recent-chat${chat.id === chatId ? " active" : ""}`;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "recent-chat-open";
+    open.textContent = chat.title;
+    open.title = chat.title;
+    open.addEventListener("click", () => openSavedChat(chat.id));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "recent-chat-delete";
+    remove.setAttribute("aria-label", "Delete this chat");
+    remove.textContent = "\u00d7";
+    remove.addEventListener("click", () => deleteSavedChat(chat.id));
+    row.append(open, remove);
+    return row;
+  }));
+}
+
+// Refreshes this report's part of the cache from the server, then redraws.
+async function refreshRecentChats() {
+  if (!selectedDocument) return;
+  const filename = selectedDocument;
+  try {
+    const response = await fetch(`/api/chats?client_id=${getClientId()}&document=${encodeURIComponent(filename)}`);
+    if (!response.ok) return;
+    const { chats } = await response.json();
+    chatCache.chats = chatCache.chats.filter((chat) => chat.document !== filename).concat(chats);
+    writeChatCache();
+    if (filename === selectedDocument) renderRecentChats();
+  } catch (error) {
+    // The list is a convenience; ignore failures.
+  }
+}
+
+// Opening a chat tells the server to send one tiny request to Gemini, so an overloaded
+// model is noticed before the first question. No chat text or report data is sent.
+function warmModel() {
+  fetch("/api/warm", { method: "POST" }).catch(() => {});
+}
+
+prefetchChats();
 updateSendButton();
 setSearchMode(searchMode);
 loadModelName();
@@ -1449,6 +1647,8 @@ if (selectedDocument) {
   chatDocNameText.closest(".chat-doc-pill").title = selectedDocument;
   loadChatFor(selectedDocument);
   renderHistory();
+  restoreFromServer(selectedDocument);
+  warmModel();
   showView("chat");
   loadStarterQuestions(selectedDocument);
 } else {
@@ -1464,6 +1664,7 @@ if (selectedDocument) {
 const toolsModal = document.querySelector("#tools-modal");
 const toolsList = document.querySelector("#tools-list");
 const toolCards = new Map();
+const toolResults = new Map();
 
 function makeEl(tag, className, text) {
   const el = document.createElement(tag);
@@ -1472,9 +1673,26 @@ function makeEl(tag, className, text) {
   return el;
 }
 
+async function setServiceSwitch(service, on, toggle) {
+  toggle.disabled = true;
+  try {
+    const response = await fetch(`/api/integrations/${encodeURIComponent(service.id)}/switch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on }),
+    });
+    if (!response.ok) throw new Error("Could not change the setting.");
+    Object.assign(service, await response.json());
+  } catch (error) {
+    service.switchError = error.message || "Could not change the setting.";
+  }
+  renderToolCard(service, toolResults.get(service.id) || null, false);
+}
+
 function renderToolCard(service, result, checking) {
   const card = toolCards.get(service.id) || makeEl("div", "tool-card");
   toolCards.set(service.id, card);
+  toolResults.set(service.id, result);
   card.replaceChildren();
   const head = makeEl("div", "tool-card-head");
   head.append(makeEl("h3", "", service.name));
@@ -1484,8 +1702,17 @@ function renderToolCard(service, result, checking) {
   else if (result) state = makeEl("span", "tool-state bad", "Not connected");
   else state = makeEl("span", "tool-state", "Not checked");
   head.append(state);
+  const toggle = makeEl("button", "tool-switch");
+  toggle.type = "button";
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-checked", String(Boolean(service.switch_on)));
+  toggle.setAttribute("aria-label", `${service.name} alerts`);
+  toggle.title = service.switch_on ? "Alerts on - click to turn off" : "Alerts off - click to turn on";
+  toggle.addEventListener("click", () => setServiceSwitch(service, !service.switch_on, toggle));
+  head.append(toggle);
   card.append(head, makeEl("p", "tool-package", service.package), makeEl("p", "tool-purpose", service.purpose));
   card.append(makeEl("p", "tool-note", service.active ? "Alerts to this service are on." : service.status));
+  if (service.switchError) card.append(makeEl("p", "tool-error", service.switchError));
   if (result && !result.connected) card.append(makeEl("p", "tool-error", result.error));
   if (result && result.connected) {
     const used = new Set(result.uses.map((item) => item.tool).filter(Boolean));
@@ -1518,8 +1745,84 @@ async function checkService(service) {
   }
 }
 
+// --- Ask before sending ------------------------------------------------------
+// With "Ask before sending" on, anomaly alerts wait here until a person sends or dismisses them.
+
+const approvalBox = document.querySelector("#approval-box");
+
+function describeAlert(alert) {
+  const service = alert.service === "github" ? "GitHub issue" : "Slack message";
+  const count = alert.findings.length;
+  return `${service} about ${alert.report} - ${count} ${count === 1 ? "issue" : "issues"}`;
+}
+
+function renderApproval(state) {
+  document.querySelectorAll("[data-open-tools]").forEach((button) => {
+    let badge = button.querySelector(".tools-badge");
+    if (!state.pending.length) { badge?.remove(); return; }
+    if (!badge) { badge = makeEl("span", "tools-badge"); button.append(badge); }
+    badge.textContent = String(state.pending.length);
+  });
+  approvalBox.replaceChildren();
+  const head = makeEl("div", "approval-head");
+  const label = makeEl("div", "approval-label");
+  label.append(makeEl("b", "", "Ask before sending"),
+    makeEl("span", "", "Hold Slack and GitHub alerts until you approve each one."));
+  const toggle = makeEl("button", "tool-switch");
+  toggle.type = "button";
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-checked", String(Boolean(state.ask)));
+  toggle.setAttribute("aria-label", "Ask before sending alerts");
+  toggle.addEventListener("click", () => postApproval("/api/alerts/approval", { on: !state.ask }));
+  head.append(label, toggle);
+  approvalBox.append(head);
+  state.pending.forEach((alert) => {
+    const row = makeEl("div", "approval-row");
+    const text = makeEl("div", "approval-text");
+    text.append(makeEl("b", "", describeAlert(alert)));
+    alert.findings.slice(0, 3).forEach((finding) => {
+      const where = [finding.section, finding.page_number ? `p. ${finding.page_number}` : ""].filter(Boolean).join(", ");
+      text.append(makeEl("span", "", `${where ? where + ": " : ""}${finding.message}`));
+    });
+    if (alert.findings.length > 3) text.append(makeEl("span", "", `...and ${alert.findings.length - 3} more`));
+    const send = makeEl("button", "primary-button", "Send");
+    send.type = "button";
+    send.addEventListener("click", () => { send.disabled = true; postApproval(`/api/alerts/pending/${alert.id}/send`); });
+    const dismiss = makeEl("button", "secondary-button", "Dismiss");
+    dismiss.type = "button";
+    dismiss.addEventListener("click", () => { dismiss.disabled = true; postApproval(`/api/alerts/pending/${alert.id}/dismiss`); });
+    row.append(text, send, dismiss);
+    approvalBox.append(row);
+  });
+}
+
+async function postApproval(url, body) {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (response.ok) renderApproval(await response.json());
+    else loadApproval();
+  } catch (error) {
+    loadApproval();
+  }
+}
+
+async function loadApproval() {
+  try {
+    const response = await fetch("/api/alerts/pending");
+    if (response.ok) renderApproval(await response.json());
+  } catch (error) { /* offline: keep what is shown */ }
+}
+
+loadApproval();
+setInterval(loadApproval, 15000);
+
 async function openToolsPanel() {
   toolsModal.hidden = false;
+  loadApproval();
   toolsList.replaceChildren(makeEl("p", "tools-intro", "Loading..."));
   try {
     const response = await fetch("/api/integrations");
@@ -1557,3 +1860,94 @@ toolsModal.addEventListener("click", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !toolsModal.hidden) closeToolsPanel();
 });
+
+
+// --- Settings sidebar (gear on the files page) ---------------------------------
+// Account, Notifications (which services get anomaly alerts) and Appearance.
+
+const settingsOverlay = document.querySelector("#settings-overlay");
+
+function makeSwitch(label, on, onClick) {
+  const button = makeEl("button", "tool-switch");
+  button.type = "button";
+  button.setAttribute("role", "switch");
+  button.setAttribute("aria-checked", String(Boolean(on)));
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", () => { button.disabled = true; onClick(); });
+  return button;
+}
+
+function settingsRow(title, note, control) {
+  const row = makeEl("div", "settings-row");
+  const text = makeEl("div", "settings-row-text");
+  text.append(makeEl("b", "", title), makeEl("span", "", note));
+  row.append(text, control);
+  return row;
+}
+
+async function renderNotifications() {
+  const pane = document.querySelector('[data-settings-pane="notifications"]');
+  pane.replaceChildren(makeEl("p", "tools-intro", "Loading..."));
+  try {
+    const [servicesResponse, approvalResponse] = await Promise.all([fetch("/api/integrations"), fetch("/api/alerts/pending")]);
+    if (!servicesResponse.ok) throw new Error("Could not load the notification settings. Restart the server and try again.");
+    const { services } = await servicesResponse.json();
+    const approval = approvalResponse.ok ? await approvalResponse.json() : { ask: false };
+    pane.replaceChildren(makeEl("p", "tools-intro",
+      "When a report has values that cannot be right, an alert goes only to the services switched on here."));
+    services.forEach((service) => {
+      const control = makeSwitch(`${service.name} alerts`, service.switch_on, async () => {
+        const reply = await fetch(`/api/integrations/${encodeURIComponent(service.id)}/switch`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: !service.switch_on }),
+        });
+        renderNotifications();
+        if (reply.ok) loadApproval();
+      });
+      const note = service.switch_on && !service.active ? service.status : service.purpose;
+      pane.append(settingsRow(service.name, note, control));
+    });
+    pane.append(settingsRow("Ask before sending", "Hold each alert until you approve it in Connected tools.",
+      makeSwitch("Ask before sending alerts", approval.ask, async () => {
+        await postApproval("/api/alerts/approval", { on: !approval.ask });
+        renderNotifications();
+      })));
+  } catch (error) {
+    pane.replaceChildren(makeEl("p", "tool-error", error.message));
+  }
+}
+
+async function renderAccount() {
+  const pane = document.querySelector('[data-settings-pane="account"]');
+  pane.replaceChildren();
+  let info = null;
+  try { info = await (await fetch("/health")).json(); } catch (error) { /* shown as unknown */ }
+  const rows = [
+    ["Workspace", "LMKR Well Assistant (this computer)"],
+    ["Answers come from", info ? `${info.provider} - ${info.model}` : "unknown"],
+    ["Where your reports live", info && info.local ? "On this computer" : "Indexed on this computer; questions are sent to the model provider"],
+  ];
+  rows.forEach(([title, value]) => pane.append(settingsRow(title, value, makeEl("span"))));
+}
+
+function renderAppearance() {
+  const pane = document.querySelector('[data-settings-pane="appearance"]');
+  const light = document.documentElement.getAttribute("data-theme") === "light";
+  pane.replaceChildren(settingsRow("Light theme", "Switch between the dark and light look.", makeSwitch("Light theme", light, () => {
+    document.querySelector(".theme-toggle").click();
+    renderAppearance();
+  })));
+}
+
+const settingsRenderers = { account: renderAccount, notifications: renderNotifications, appearance: renderAppearance };
+
+function showSettingsTab(name) {
+  document.querySelectorAll("[data-settings-tab]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.settingsTab === name)));
+  document.querySelectorAll("[data-settings-pane]").forEach((pane) => { pane.hidden = pane.dataset.settingsPane !== name; });
+  settingsRenderers[name]();
+}
+
+document.querySelector("#open-settings").addEventListener("click", () => { settingsOverlay.hidden = false; showSettingsTab("account"); });
+document.querySelectorAll("[data-settings-tab]").forEach((tab) => tab.addEventListener("click", () => showSettingsTab(tab.dataset.settingsTab)));
+document.querySelector("#close-settings").addEventListener("click", () => { settingsOverlay.hidden = true; });
+settingsOverlay.addEventListener("click", (event) => { if (event.target === settingsOverlay) settingsOverlay.hidden = true; });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !settingsOverlay.hidden) settingsOverlay.hidden = true; });

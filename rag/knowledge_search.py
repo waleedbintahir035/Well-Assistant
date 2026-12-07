@@ -73,8 +73,12 @@ def _is_heading_only_match(text, section):
 
 def search_knowledge(query, source_document=None, max_results=5, *, embedder=None,
                      folder=DOCUMENTS_DIR, chroma_path=CHROMA_DIR,
-                     all_documents=False):
-    """Search only the selected report, combining semantic and full-text matches."""
+                     all_documents=False, ingest=True):
+    """Search only the selected report, combining semantic and full-text matches.
+
+    ingest=False never indexes anything: reports that are not indexed yet are
+    simply not searched (used by the read-only MCP server).
+    """
     if not isinstance(query, str) or not query.strip():
         raise ValueError("A non-empty knowledge query is required.")
     max_results = max(1, min(int(max_results), 10))
@@ -104,7 +108,7 @@ def search_knowledge(query, source_document=None, max_results=5, *, embedder=Non
     # Refresh only the requested report. Scanning every document on every chat
     # question made retrieval slow and could silently mix in unrelated reports.
     index_outcomes = []
-    for item in selected:
+    for item in (selected if ingest else []):
         path = item.get("source_path") or str(folder / item["source_name"])
         if (
             item.get("vector_indexed")

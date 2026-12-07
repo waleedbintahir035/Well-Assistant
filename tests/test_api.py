@@ -83,3 +83,25 @@ class ChatApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarmAndBootstrapApiTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def test_warm_does_nothing_when_gemini_is_not_the_provider(self):
+        self.assertEqual(self.client.post("/api/warm").json(), {"warmed": False})  # tests run with LLM_PROVIDER=ollama
+
+    def test_warm_pings_gemini_once_and_is_throttled(self):
+        import server
+        server._last_warm[0] = 0.0
+        pings = []
+        with patch("server.resolve_provider", return_value="gemini"), \
+                patch("server._ping_gemini", lambda: pings.append(1)):
+            first = self.client.post("/api/warm").json()
+            second = self.client.post("/api/warm").json()
+        self.assertEqual((first, second), ({"warmed": True}, {"warmed": False}))
+
+    def test_bootstrap_for_a_new_browser_is_empty(self):
+        body = self.client.get("/api/chat-bootstrap", params={"client_id": str(uuid4())}).json()
+        self.assertEqual(body, {"chats": [], "latest": {}})

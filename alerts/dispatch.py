@@ -31,6 +31,29 @@ def check_upload(source_name, records):
         return []
 
 
+def check_shown_records(report, records):
+    """Check table rows that are about to reach a user or an AI; alert once per bad row.
+
+    Used by the MCP server, whose tools hand rows straight to an AI client. Returns the findings so the
+    caller can attach a warning to what it returns.
+    """
+    try:
+        findings = rules.check_records(records, report)
+        if findings:
+            slack.submit(report or "a report", findings, "answer")
+            github.submit(report or "a report", findings, "answer")
+        return findings
+    except Exception:
+        log.exception("Anomaly check failed for %s", report)
+        return []
+
+
+def flush(timeout=30):
+    """Wait for queued Slack/GitHub alerts to be sent (call before a short-lived process exits)."""
+    slack.flush(timeout)
+    github.flush(timeout)
+
+
 def check_answer(results):
     """Check the table rows inside an agent answer's tool results.
 
@@ -50,11 +73,7 @@ def check_answer(results):
                         by_report.setdefault(match.get("source_document"), []).append(match)
         all_findings = []
         for report, matches in by_report.items():
-            findings = rules.check_records(matches, report)
-            if findings:
-                all_findings.extend(findings)
-                slack.submit(report or "a report", findings, "answer")
-                github.submit(report or "a report", findings, "answer")
+            all_findings.extend(check_shown_records(report, matches))
         return all_findings
     except Exception:
         log.exception("Answer anomaly check failed")

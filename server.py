@@ -8,6 +8,7 @@ import logging
 import queue
 import re
 import threading
+import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 from typing import Literal
@@ -18,10 +19,11 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import chat_store
 import llm_gemini
-from integrations import registry
+from integrations import approvals, registry
 from agent import run_agent
-from rag import progress
+from rag import progress, warmup
 from rag.embeddings import EmbeddingError
 from rag.indexer import delete_document, ingest_document, store_uploaded_document
 from rag.overview import build_overview
@@ -206,10 +208,123 @@ class ChatRequest(BaseModel):
 app = FastAPI(title="LMKR Well Report Assistant API")
 
 
+@app.on_event("startup")
+def _warm_up_models():
+    warmup.start_in_background()
+
+
+class SaveChatRequest(BaseModel):
+    client_id: UUID
+    document: str = Field(min_length=1, max_length=300)
+    messages: list[dict] = Field(max_length=chat_store.MAX_MESSAGES)
+
+
+@app.put("/api/chats/{chat_id}")
+def save_chat(chat_id: UUID, request: SaveChatRequest):
+    """Save (replace) one chat. A chat belongs to the browser that created it."""
+    try:
+        count = chat_store.save_chat(str(chat_id), str(request.client_id), request.document, request.messages)
+    except chat_store.ChatOwnershipError:
+        raise HTTPException(status_code=403, detail="This chat belongs to another browser.")
+    return {"saved": count}
+
+
+@app.get("/api/chat-bootstrap")
+def chat_bootstrap(client_id: UUID):
+    """All of this browser's chat list plus each report's latest chat, in one request."""
+    return chat_store.bootstrap(str(client_id))
+
+
+@app.get("/api/chats")
+def list_saved_chats(client_id: UUID, document: str | None = None):
+    return {"chats": chat_store.list_chats(str(client_id), document)}
+
+
+@app.get("/api/chats/{chat_id}")
+def get_saved_chat(chat_id: UUID, client_id: UUID):
+    chat = chat_store.get_chat(str(chat_id), str(client_id))
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+    return chat
+
+
+@app.delete("/api/chats/{chat_id}")
+def delete_saved_chat(chat_id: UUID, client_id: UUID):
+    if not chat_store.delete_chat(str(chat_id), str(client_id)):
+        raise HTTPException(status_code=404, detail="Chat not found.")
+    return {"status": "deleted"}
+
+
+_last_warm = [0.0]
+
+
+def _ping_gemini():
+    try:
+        llm_gemini.call([{"role": "user", "content": "ok"}], max_tokens=5)
+    except Exception as error:
+        log.info("Gemini warm-up ping failed (%s); the first question will find a working model", error)
+
+
+@app.post("/api/warm")
+def warm_provider():
+    """Called when a chat is opened: one tiny request (no user data) so an overloaded
+    Gemini model is noticed now and skipped, instead of costing the first question time."""
+    now = time.time()
+    if resolve_provider(None) != "gemini" or now - _last_warm[0] < 45:
+        return {"warmed": False}
+    _last_warm[0] = now
+    threading.Thread(target=_ping_gemini, name="gemini-ping", daemon=True).start()
+    return {"warmed": True}
+
+
 @app.get("/api/integrations")
 def integrations_overview():
     """Which outside services (MCP servers) are set up, without connecting to them."""
     return {"services": registry.overview()}
+
+
+class SwitchRequest(BaseModel):
+    on: bool
+
+
+@app.post("/api/integrations/{service_id}/switch")
+def integrations_switch(service_id: str, request: SwitchRequest):
+    """Turn alerts to one service on or off. Remembered in the data folder, so the MCP server follows it too."""
+    try:
+        return registry.set_switch(service_id, request.on)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown service.")
+
+
+def _approval_state():
+    return {"ask": approvals.required(), "pending": approvals.pending()}
+
+
+@app.get("/api/alerts/pending")
+def alerts_pending():
+    """Alerts waiting for a person to approve (only when 'ask before sending' is on)."""
+    return _approval_state()
+
+
+@app.post("/api/alerts/approval")
+def alerts_approval(request: SwitchRequest):
+    """Turn 'ask before sending' on or off. Shared with the MCP server and CLI."""
+    approvals.set_required(request.on)
+    return _approval_state()
+
+
+@app.post("/api/alerts/pending/{alert_id}/send")
+def alerts_send(alert_id: str):
+    if approvals.approve(alert_id) is None:
+        raise HTTPException(status_code=404, detail="That alert is no longer waiting.")
+    return _approval_state()
+
+
+@app.post("/api/alerts/pending/{alert_id}/dismiss")
+def alerts_dismiss(alert_id: str):
+    if approvals.dismiss(alert_id) is None:
+        raise HTTPException(status_code=404, detail="That alert is no longer waiting.")
+    return _approval_state()
 
 
 @app.post("/api/integrations/{service_id}/check")
@@ -465,6 +580,10 @@ def delete_indexed_document(source_name: str):
         delete_document(source_name)
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    try:
+        chat_store.delete_for_document(source_name)
+    except Exception:
+        log.exception("Could not remove the saved chats of %s", source_name)
     return {"status": "deleted", "source_document": source_name}
 
 

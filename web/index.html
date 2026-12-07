@@ -7,7 +7,7 @@
     <title>LMKR — Well Assistant</title>
     <link rel="icon" type="image/png" href="/assets/lmkr-logo.png" />
     <script>try{var t=localStorage.getItem("theme");if(t==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}</script>
-    <link rel="stylesheet" href="/styles.css?v=36" />
+    <link rel="stylesheet" href="/styles.css?v=39" />
   </head>
   <body>
     <canvas id="starfield" aria-hidden="true"></canvas>
@@ -27,6 +27,9 @@
           <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" /></svg>
           <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z" /></svg>
         </button>
+        <button type="button" class="icon-button settings-open" id="open-settings" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg>
+        </button>
       </header>
       <div class="files-body">
         <div class="files-intro">
@@ -39,6 +42,26 @@
         </div>
         <div class="files-grid" id="files-grid"></div>
       </div>
+    </div>
+
+    <!-- SETTINGS: a sidebar opened from the gear on the files page -->
+    <div class="modal-overlay settings-overlay" id="settings-overlay" hidden>
+      <aside class="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-header">
+          <h2 id="settings-title">Settings</h2>
+          <button type="button" class="icon-button" id="close-settings" aria-label="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <nav class="settings-nav" role="tablist">
+          <button type="button" role="tab" data-settings-tab="account" aria-selected="true">Account</button>
+          <button type="button" role="tab" data-settings-tab="notifications" aria-selected="false">Notifications</button>
+          <button type="button" role="tab" data-settings-tab="appearance" aria-selected="false">Appearance</button>
+        </nav>
+        <section class="settings-pane" data-settings-pane="account"></section>
+        <section class="settings-pane" data-settings-pane="notifications" hidden></section>
+        <section class="settings-pane" data-settings-pane="appearance" hidden></section>
+      </aside>
     </div>
 
     <!-- DELETE CONFIRMATION MODAL -->
@@ -124,6 +147,7 @@
           This app is an MCP client. Each service below runs its own MCP server; the app asks it which tools it offers
           and calls them. Checking a connection only lists the tools. Nothing is sent to the service.
         </p>
+        <div id="approval-box" class="approval-box"></div>
         <div id="tools-list" class="tools-list"></div>
         <div class="tools-actions">
           <button type="button" class="secondary-button" id="tools-refresh">Check all again</button>
@@ -146,6 +170,14 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
           New chat
         </button>
+
+        <div class="sidebar-section recent-chats-section" id="recent-chats-section" hidden>
+          <div class="sidebar-label">
+            <svg class="label-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M21 12a9 9 0 1 1-3-6.7M21 4v5h-5" /></svg>
+            Recent chats
+          </div>
+          <div id="recent-chats" class="recent-chats"></div>
+        </div>
 
         <div class="sidebar-section references">
           <div class="sidebar-label">
@@ -288,7 +320,7 @@
       </main>
     </div>
     <script src="/vendor/pdf.min.js"></script>
-    <script src="/starfield.js?v=36" defer></script>
-    <script src="/app.js?v=36" defer></script>
+    <script src="/starfield.js?v=38" defer></script>
+    <script src="/app.js?v=39" defer></script>
   </body>
 </html>

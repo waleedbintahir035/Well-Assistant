@@ -110,3 +110,24 @@ python -m unittest discover -s tests -v
 ```
 
 There is no sample well report in the current project files, so the tests use generated PDF/DOCX fixtures. Provide the intended sample report to compare extraction and answers against that source.
+
+## Use the reports from Claude Code (MCP server)
+
+A read-only MCP server exposes indexed reports (page-cited passages, exact table rows, data-quality findings) to Claude Code and other MCP clients. Full user guide: [README_PYPI.md](README_PYPI.md).
+
+From PyPI (once published):
+
+```
+pip install well-reports-mcp          # or: uvx well-reports-mcp
+claude mcp add well-reports --scope user -- well-reports-mcp
+well-reports index report.pdf         # needs Ollama; add --tables-only to skip embeddings
+```
+
+From a clone of this repo:
+
+```
+pip install -e .
+claude mcp add well-reports --scope user -- well-reports-mcp
+```
+
+Opening a cloned folder in Claude Code also works without `claude mcp add`, because `.mcp.json` is committed. In a clone the server and the web app share this folder's `extracted_data/` and `chroma_db/`; an installed copy uses a per-user data folder (`well-reports where`). Set `WELL_HOME` to override either.

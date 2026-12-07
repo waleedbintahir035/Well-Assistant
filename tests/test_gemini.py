@@ -71,3 +71,16 @@ class ProviderSelectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StallTimeoutTests(unittest.TestCase):
+    def test_streaming_gives_up_on_a_stalled_request_sooner_than_a_normal_one(self):
+        from unittest import mock
+        import llm_gemini
+        seen = []
+        with mock.patch.object(llm_gemini, "urlopen", lambda request, timeout: seen.append(timeout)), \
+                mock.patch.object(llm_gemini, "api_key", lambda: "k"):
+            llm_gemini._open("m", "streamGenerateContent?alt=sse", {})
+            llm_gemini._open("m", "generateContent", {})
+        self.assertEqual(seen, [llm_gemini.STREAM_TIMEOUT, llm_gemini.REQUEST_TIMEOUT])
+        self.assertLess(llm_gemini.STREAM_TIMEOUT, llm_gemini.REQUEST_TIMEOUT)

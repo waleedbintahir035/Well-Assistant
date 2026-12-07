@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "well-reports-mcp"
+version = "0.2.0"
+description = "Read-only MCP server giving AI clients page-cited evidence from locally indexed well reports"
+readme = "README_PYPI.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=2.0",
+    "pypdf>=5.0",
+    "pdfplumber>=0.11",
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "chromadb>=1.0",
+    "pymupdf>=1.24",
+    "pytesseract>=0.3.13",
+    "Pillow>=10.0",
+    "sentence-transformers>=3.0",
+]
+
+[project.optional-dependencies]
+# Only needed to run the web app from a source checkout, not for the MCP server.
+app = [
+    "streamlit>=1.30",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "python-multipart>=0.0.9",
+]
+
+[project.scripts]
+well-reports-mcp = "well_reports_mcp.server:main"
+well-reports = "well_reports_mcp.cli:main"
+
+[tool.setuptools]
+py-modules = ["envfile"]
+
+[tool.setuptools.packages.find]
+include = ["well_reports_mcp*", "rag*", "alerts*", "integrations*"]

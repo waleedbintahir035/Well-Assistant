@@ -6,7 +6,7 @@ a tool, so nothing is sent to Slack or GitHub.
 
 import time
 
-from . import github, slack
+from . import github, slack, switches
 from .mcp import McpError, list_tools, pick_tool
 
 SERVICES = {module.ID: module for module in (slack, github)}
@@ -18,6 +18,7 @@ def _summary(module):
         "name": module.NAME,
         "purpose": module.PURPOSE,
         "package": module.package(),
+        "switch_on": module.switched_on(),   # the on/off choice (the toggle in the app)
         "active": module.enabled(),          # alerts are actually being sent
         "can_check": module.server_spec() is not None,
         "status": module.status(),           # plain words, never secrets
@@ -26,6 +27,13 @@ def _summary(module):
 
 def overview():
     return [_summary(module) for module in SERVICES.values()]
+
+
+def set_switch(service_id, on):
+    """Turn one service's alerts on or off. Raises KeyError for an unknown id."""
+    module = SERVICES[service_id]
+    switches.set(service_id, on)
+    return _summary(module)
 
 
 def check(service_id):

@@ -11,6 +11,7 @@ accepted it (so a failed send is retried later, never silently lost).
 
 Settings (in .env, never in code):
   SLACK_BOT_TOKEN, SLACK_TEAM_ID, SLACK_CHANNEL_ID   required
+  SLACK_ALERTS       on (default) or off: turn Slack alerts off without removing the settings
   SLACK_MCP_COMMAND  default "npx"
   SLACK_MCP_ARGS     default "-y @modelcontextprotocol/server-slack"
                      (or a JSON list if an argument contains spaces)
@@ -23,6 +24,7 @@ import os
 import envfile
 from alerts import store
 
+from . import approvals, switches
 from .mcp import (
     BackgroundWorker, McpError, SendGuard, ServerSpec, call_tool, find_parameter,
     parse_args, pick_tool, resolve_command,
@@ -44,9 +46,23 @@ _TOOL_PATTERNS = [(("post", "message"), ("thread",)), (("message", "add"), ())]
 
 # --- configuration ----------------------------------------------------------
 
+def _switch():
+    """The user's choice in the app wins; otherwise SLACK_ALERTS (on unless set to off)."""
+    chosen = switches.get("slack")
+    if chosen is not None:
+        return chosen
+    return os.environ.get("SLACK_ALERTS", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+def switched_on():
+    return _config()["switch"]
+
+
 def _config():
     command = os.environ.get("SLACK_MCP_COMMAND", "").strip() or "npx"
     return {
+        # On by default once the token and channel are set; SLACK_ALERTS=off turns it off without removing them.
+        "switch": _switch(),
         "token": os.environ.get("SLACK_BOT_TOKEN", "").strip(),
         "team": os.environ.get("SLACK_TEAM_ID", "").strip(),
         "channel": os.environ.get("SLACK_CHANNEL_ID", "").strip(),
@@ -60,7 +76,7 @@ def _config():
 def enabled():
     """True when the bot token, channel and the MCP server command are all available."""
     config = _config()
-    if not (config["token"] and config["channel"] and config["resolved"]):
+    if not (config["switch"] and config["token"] and config["channel"] and config["resolved"]):
         return False
     try:
         import mcp  # noqa: F401
@@ -72,6 +88,8 @@ def enabled():
 def status():
     """Plain-language state for the UI / logs (never includes secrets)."""
     config = _config()
+    if not config["switch"]:
+        return "Slack alerts are switched off (in the app, or SLACK_ALERTS=off)."
     if not (config["token"] and config["channel"]):
         return "Slack alerts are off: SLACK_BOT_TOKEN and SLACK_CHANNEL_ID are not set."
     if not config["resolved"]:
@@ -173,7 +191,21 @@ def submit(report, findings, kind="answer"):
     """Queue an alert if Slack is configured. Returns an Event, or None when off."""
     if not findings or not enabled():
         return None
+    if approvals.required():
+        # Ask first: keep only rows Slack has not seen, and wait for a person to approve.
+        approvals.hold(ID, report, store.unsent(findings, ID), kind)
+        return None
     return _worker.submit(report, findings, kind)
+
+
+def send_now(report, findings, kind="answer"):
+    """Queue an alert that a person has approved (skips the ask-first check)."""
+    return _worker.submit(report, findings, kind)
+
+
+def flush(timeout=30):
+    """Wait for queued alerts to be sent."""
+    return _worker.drain(timeout)
 
 
 def reset_state():

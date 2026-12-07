@@ -24,7 +24,8 @@ async def _call(spec, choose_tool, build_arguments):
             listed = await session.list_tools()
             tool = choose_tool(listed.tools)
             result = await session.call_tool(tool.name, build_arguments(tool))
-            if getattr(result, "isError", False):
+            # The attribute is is_error in mcp 2.x and isError in 1.x.
+            if getattr(result, "is_error", False) or getattr(result, "isError", False):
                 raise McpError(_result_text(result) or "The MCP server reported an error.")
             return _result_text(result)
 

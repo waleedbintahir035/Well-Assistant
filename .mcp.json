@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "well-reports": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["-m", "well_reports_mcp"]
+    }
+  }
+}

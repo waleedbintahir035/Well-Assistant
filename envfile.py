@@ -9,8 +9,23 @@ shared or committed.
 import os
 from pathlib import Path
 
-_ENV_PATH = Path(__file__).parent / ".env"
+_PACKAGE_ENV = Path(__file__).parent / ".env"
 _loaded = False
+
+
+def env_paths():
+    """Files read for settings, first one wins: $WELL_ENV_FILE, the user data folder, then beside the code.
+
+    The data folder is the repo in a source checkout and a per-user folder for an installed package
+    (see rag.settings), so `well-reports config init` has one place to write to.
+    """
+    from rag.settings import DATA_HOME
+
+    paths = []
+    if os.environ.get("WELL_ENV_FILE"):
+        paths.append(Path(os.environ["WELL_ENV_FILE"]))
+    paths.extend([DATA_HOME / ".env", _PACKAGE_ENV])
+    return paths
 
 
 def load():
@@ -18,15 +33,16 @@ def load():
     if _loaded:
         return
     _loaded = True
-    try:
-        lines = _ENV_PATH.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    for path in env_paths():
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
             continue
-        key, _, value = line.partition("=")
-        key, value = key.strip(), value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = value
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key, value = key.strip(), value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value

@@ -39,7 +39,9 @@ def embed_texts(texts, model=EMBEDDING_MODEL, timeout=180):
         return []
     request = Request(
         f"{OLLAMA_URL}/api/embed",
-        data=json.dumps({"model": model, "input": texts, "truncate": False}).encode(),
+        # keep_alive: Ollama otherwise unloads the model after 5 idle minutes and the next
+        # question waits for it to load again.
+        data=json.dumps({"model": model, "input": texts, "truncate": False, "keep_alive": "60m"}).encode(),
         headers={"Content-Type": "application/json"},
     )
     try:

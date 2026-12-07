@@ -21,7 +21,10 @@ DEFAULT_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_FALLBACKS = "gemini-3.1-flash-lite-preview,gemini-3.5-flash-lite"
 # Normal replies start within 1-6s. A longer silence means Google is stalling, so
 # give up quickly and let the next model (or Ollama) take over.
-REQUEST_TIMEOUT = 25
+# A stalled request is abandoned (and the next model tried) after this long.
+# Streaming answers start arriving within a second or two, so they get less time.
+REQUEST_TIMEOUT = 20
+STREAM_TIMEOUT = 10
 
 
 class GeminiError(RuntimeError):
@@ -174,7 +177,7 @@ def _open(model, path, body):
         data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key()},
     )
-    return urlopen(request, timeout=REQUEST_TIMEOUT)
+    return urlopen(request, timeout=STREAM_TIMEOUT if "stream" in path.lower() else REQUEST_TIMEOUT)
 
 
 def _error_text(error):
