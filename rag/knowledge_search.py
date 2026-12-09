@@ -211,6 +211,8 @@ def search_knowledge(query, source_document=None, max_results=5, *, embedder=Non
     # the final top results reflect actual relevance to this query.
     progress.emit("reranking", f"Re-ranking {len(matches)} passages for accuracy")
     matches = rerank(query, matches, top_k=max_results)
+    where = progress.pages_text(matches)
+    progress.emit("step", f"Kept the {len(matches)} best passage(s)" + (f" from {where}" if where else ""))
     failed = [outcome for outcome in index_outcomes if outcome["status"] == "failed"]
     return {
         "query": query,

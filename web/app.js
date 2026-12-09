@@ -324,8 +324,10 @@ function goToFiles() {
   renderFilesGrid();
 }
 
-// Includes parentheses: uploaded files are often named like "Report (16).pdf".
-const DOC_NAME_PATTERN = "[\\w.\\-() ]+\\.(?:pdf|docx)";
+// Parentheses are allowed only as a trailing " (N)" before the extension, as in
+// "Report (16).pdf". Allowing them anywhere let the match swallow text before
+// the name (e.g. "(27) (Report.pdf" became the filename), giving a 404.
+const DOC_NAME_PATTERN = "[\\w.\\-]+(?: [\\w.\\-]+)*(?: \\(\\d+\\))?\\.(?:pdf|docx)";
 
 function extractCitations(text) {
   const citations = new Map();
@@ -551,14 +553,6 @@ function createProgressTracker() {
   wrap.className = "message-content";
   const list = document.createElement("ul");
   list.className = "progress-steps";
-  const items = PROGRESS_STEPS.map(([, label]) => {
-    const item = document.createElement("li");
-    item.className = "progress-step pending";
-    item.innerHTML = '<span class="step-icon"></span><span class="step-label"></span><span class="step-detail"></span>';
-    item.querySelector(".step-label").textContent = label;
-    list.append(item);
-    return item;
-  });
   const body = document.createElement("div");
   body.className = "message-body";
   wrap.append(list, body);
@@ -566,26 +560,40 @@ function createProgressTracker() {
   messagesElement.append(message);
   message.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
+  // Steps are real: each one is something the agent just did (reading, looking up a table, picking passages...).
+  const steps = [];
+  const labels = Object.fromEntries(PROGRESS_STEPS);
+  function finishCurrent() {
+    const active = list.querySelector(".progress-step.active");
+    if (active) active.className = "progress-step done";
+  }
+  function addStep(text) {
+    if (!text || steps[steps.length - 1] === text) return;
+    finishCurrent();
+    steps.push(text);
+    const item = document.createElement("li");
+    item.className = "progress-step active";
+    item.innerHTML = '<span class="step-icon"></span><span class="step-label"></span>';
+    item.querySelector(".step-label").textContent = text;
+    list.append(item);
+    message.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
   function setStage(stage, detail) {
-    const index = PROGRESS_STEPS.findIndex(([key]) => key === stage);
-    if (index < 0) return;
-    // Once the answer starts, the steps have done their job: remove them so
-    // only the answer is on screen.
+    // Once the answer starts, the steps have done their job: only the answer stays on screen
+    // (the steps are kept in the answer's "How I found this" panel).
     if (stage === "streaming") {
+      finishCurrent();
       list.remove();
       return;
     }
-    items.forEach((item, i) => {
-      if (i < index) item.className = "progress-step done";
-      else if (i === index) item.className = "progress-step active";
-    });
-    if (detail) items[index].querySelector(".step-detail").textContent = detail;
+    if (stage === "step") addStep(detail);
+    else if (labels[stage]) addStep(detail || labels[stage]);
   }
   function complete() {
-    items.forEach((item) => { item.className = "progress-step done"; });
+    finishCurrent();
     list.classList.add("finished");
   }
-  return { message, list, body, setStage, complete };
+  return { message, list, body, setStage, complete, steps };
 }
 
 // Reads the server-sent events from /api/chat/stream and calls onEvent for each.
@@ -984,7 +992,7 @@ function addAnswerExtras(wrap, meta) {
   }
   if (bar.childElementCount) wrap.append(bar);
   if (meta.anomalies && meta.anomalies.length) wrap.append(buildAnomalyWarning(meta.anomalies));
-  if (meta.trace) wrap.append(buildTracePanel(meta.trace));
+  if (meta.trace || (meta.steps && meta.steps.length)) wrap.append(buildTracePanel(meta.trace || {}, meta.steps));
   if (meta.followups && meta.followups.length) {
     // Only the newest answer offers follow-ups; drop the previous set.
     messagesElement.querySelectorAll(".followups").forEach((el) => el.remove());
@@ -1046,11 +1054,11 @@ function matchStrength(score) {
 }
 
 // "Show how I got this": what the answer was built from, so it can be checked.
-function buildTracePanel(trace) {
+function buildTracePanel(trace, steps) {
   const details = document.createElement("details");
   details.className = "trace";
   const summary = document.createElement("summary");
-  summary.textContent = "Show how I got this";
+  summary.textContent = "How I found this";
   const body = document.createElement("div");
   body.className = "trace-body";
   const row = (label, value) => {
@@ -1061,7 +1069,13 @@ function buildTracePanel(trace) {
     line.append(strong, document.createTextNode(value));
     body.append(line);
   };
-  row("Method", trace.method);
+  if (steps && steps.length) {
+    const timeline = document.createElement("ol");
+    timeline.className = "trace-steps";
+    steps.forEach((text) => { const li = document.createElement("li"); li.textContent = text; timeline.append(li); });
+    body.append(timeline);
+  }
+  if (trace.method) row("Method", trace.method);
   if (trace.tools && trace.tools.length) row("Tools used", trace.tools.join(", "));
   if (trace.table) {
     const t = trace.table;
@@ -1200,6 +1214,7 @@ async function sendMessage(text) {
     const meta = {
       elapsed: typeof result.elapsed_seconds === "number" ? result.elapsed_seconds : null,
       trace: result.trace || null,
+      steps: tracker && tracker.steps.length ? tracker.steps.slice(0, 12) : null,
       followups: result.followups || [],
       notice: providerNotice(result.provider_used),
       anomalies: result.anomalies || [],
@@ -1776,24 +1791,38 @@ function renderApproval(state) {
   toggle.addEventListener("click", () => postApproval("/api/alerts/approval", { on: !state.ask }));
   head.append(label, toggle);
   approvalBox.append(head);
-  state.pending.forEach((alert) => {
-    const row = makeEl("div", "approval-row");
-    const text = makeEl("div", "approval-text");
-    text.append(makeEl("b", "", describeAlert(alert)));
-    alert.findings.slice(0, 3).forEach((finding) => {
-      const where = [finding.section, finding.page_number ? `p. ${finding.page_number}` : ""].filter(Boolean).join(", ");
-      text.append(makeEl("span", "", `${where ? where + ": " : ""}${finding.message}`));
-    });
-    if (alert.findings.length > 3) text.append(makeEl("span", "", `...and ${alert.findings.length - 3} more`));
-    const send = makeEl("button", "primary-button", "Send");
-    send.type = "button";
-    send.addEventListener("click", () => { send.disabled = true; postApproval(`/api/alerts/pending/${alert.id}/send`); });
-    const dismiss = makeEl("button", "secondary-button", "Dismiss");
-    dismiss.type = "button";
-    dismiss.addEventListener("click", () => { dismiss.disabled = true; postApproval(`/api/alerts/pending/${alert.id}/dismiss`); });
-    row.append(text, send, dismiss);
-    approvalBox.append(row);
+  state.pending.forEach((alert) => approvalBox.append(buildAlertRow(alert)));
+  // Redraw the Notifications tab only when something changed, so the 15-second check does not make it blink.
+  const signature = JSON.stringify(state);
+  if (settingsNotificationsOpen() && signature !== lastApprovalSignature) renderNotifications();
+  lastApprovalSignature = signature;
+}
+let lastApprovalSignature = "";
+
+// One held alert with Send / Dismiss. Used in Connected tools and in Settings > Notifications.
+function buildAlertRow(alert) {
+  const row = makeEl("div", "approval-row");
+  const text = makeEl("div", "approval-text");
+  text.append(makeEl("b", "", describeAlert(alert)));
+  alert.findings.slice(0, 3).forEach((finding) => {
+    const where = [finding.section, finding.page_number ? `p. ${finding.page_number}` : ""].filter(Boolean).join(", ");
+    text.append(makeEl("span", "", `${where ? where + ": " : ""}${finding.message}`));
   });
+  if (alert.findings.length > 3) text.append(makeEl("span", "", `...and ${alert.findings.length - 3} more`));
+  const send = makeEl("button", "primary-button", "Send");
+  send.type = "button";
+  send.addEventListener("click", () => { send.disabled = true; postApproval(`/api/alerts/pending/${alert.id}/send`); });
+  const dismiss = makeEl("button", "secondary-button", "Dismiss");
+  dismiss.type = "button";
+  dismiss.addEventListener("click", () => { dismiss.disabled = true; postApproval(`/api/alerts/pending/${alert.id}/dismiss`); });
+  row.append(text, send, dismiss);
+  return row;
+}
+
+function settingsNotificationsOpen() {
+  const overlay = document.querySelector("#settings-overlay");
+  const pane = document.querySelector('[data-settings-pane="notifications"]');
+  return Boolean(overlay && !overlay.hidden && pane && !pane.hidden);
 }
 
 async function postApproval(url, body) {
@@ -1811,6 +1840,7 @@ async function postApproval(url, body) {
 }
 
 async function loadApproval() {
+  if (document.body.classList.contains("role-user")) return; // only admins handle alerts
   try {
     const response = await fetch("/api/alerts/pending");
     if (response.ok) renderApproval(await response.json());
@@ -1887,7 +1917,7 @@ function settingsRow(title, note, control) {
 
 async function renderNotifications() {
   const pane = document.querySelector('[data-settings-pane="notifications"]');
-  pane.replaceChildren(makeEl("p", "tools-intro", "Loading..."));
+  if (!pane.children.length) pane.replaceChildren(makeEl("p", "tools-intro", "Loading..."));
   try {
     const [servicesResponse, approvalResponse] = await Promise.all([fetch("/api/integrations"), fetch("/api/alerts/pending")]);
     if (!servicesResponse.ok) throw new Error("Could not load the notification settings. Restart the server and try again.");
@@ -1906,11 +1936,20 @@ async function renderNotifications() {
       const note = service.switch_on && !service.active ? service.status : service.purpose;
       pane.append(settingsRow(service.name, note, control));
     });
-    pane.append(settingsRow("Ask before sending", "Hold each alert until you approve it in Connected tools.",
+    pane.append(settingsRow("Ask before sending", "Hold each alert until you approve it below. A service switched off skips its alerts instead of holding them.",
       makeSwitch("Ask before sending alerts", approval.ask, async () => {
         await postApproval("/api/alerts/approval", { on: !approval.ask });
-        renderNotifications();
       })));
+    const waiting = approval.pending || [];
+    const box = makeEl("div", "approval-box");
+    box.append(makeEl("b", "", waiting.length ? `Waiting for your approval (${waiting.length})` : "Waiting for your approval"));
+    if (!waiting.length) {
+      box.append(makeEl("p", "tool-note", approval.ask
+        ? "Nothing is waiting. Held alerts will appear here."
+        : "Ask before sending is off, so alerts are sent straight away."));
+    }
+    waiting.forEach((alert) => box.append(buildAlertRow(alert)));
+    pane.append(box);
   } catch (error) {
     pane.replaceChildren(makeEl("p", "tool-error", error.message));
   }

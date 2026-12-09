@@ -5,6 +5,7 @@ envfile.load()
 import io
 import json
 import logging
+import os
 import queue
 import re
 import threading
@@ -14,12 +15,16 @@ from urllib.request import Request, urlopen
 from typing import Literal
 from uuid import UUID
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import accounts
+from alerts import custom_rules
+import auth_routes
 import chat_store
+import schematic
 import llm_gemini
 from integrations import approvals, registry
 from agent import run_agent
@@ -29,7 +34,7 @@ from rag.indexer import delete_document, ingest_document, store_uploaded_documen
 from rag.overview import build_overview
 from rag.indexing_jobs import get_indexing_job, start_indexing_job
 from rag.settings import DOCUMENTS_DIR
-from rag.structured_store import get_active_document, list_documents, set_active_document
+from rag.structured_store import get_active_document, get_document_by_name, list_documents, set_active_document
 
 
 logging.basicConfig(level=logging.DEBUG, format="%(asctime)s %(levelname)s %(message)s")
@@ -206,6 +211,8 @@ class ChatRequest(BaseModel):
 
 
 app = FastAPI(title="LMKR Well Report Assistant API")
+app.middleware("http")(auth_routes.guard)
+app.include_router(auth_routes.router)
 
 
 @app.on_event("startup")
@@ -219,38 +226,45 @@ class SaveChatRequest(BaseModel):
     messages: list[dict] = Field(max_length=chat_store.MAX_MESSAGES)
 
 
+def _chat_owner(http: Request, client_id: UUID) -> str:
+    """Whose chats these are: the signed-in person (so they follow them to any browser or device),
+    or, with sign-in off, the browser's own id."""
+    user = accounts.user_for_session(http.cookies.get(auth_routes.COOKIE)) if accounts.enabled() else None
+    return f"user:{user['email']}" if user else str(client_id)
+
+
 @app.put("/api/chats/{chat_id}")
-def save_chat(chat_id: UUID, request: SaveChatRequest):
-    """Save (replace) one chat. A chat belongs to the browser that created it."""
+def save_chat(chat_id: UUID, request: SaveChatRequest, http: Request):
+    """Save (replace) one chat. A chat belongs to the person who created it."""
     try:
-        count = chat_store.save_chat(str(chat_id), str(request.client_id), request.document, request.messages)
+        count = chat_store.save_chat(str(chat_id), _chat_owner(http, request.client_id), request.document, request.messages)
     except chat_store.ChatOwnershipError:
         raise HTTPException(status_code=403, detail="This chat belongs to another browser.")
     return {"saved": count}
 
 
 @app.get("/api/chat-bootstrap")
-def chat_bootstrap(client_id: UUID):
-    """All of this browser's chat list plus each report's latest chat, in one request."""
-    return chat_store.bootstrap(str(client_id))
+def chat_bootstrap(client_id: UUID, http: Request):
+    """All of this person's chat list plus each report's latest chat, in one request."""
+    return chat_store.bootstrap(_chat_owner(http, client_id))
 
 
 @app.get("/api/chats")
-def list_saved_chats(client_id: UUID, document: str | None = None):
-    return {"chats": chat_store.list_chats(str(client_id), document)}
+def list_saved_chats(client_id: UUID, http: Request, document: str | None = None):
+    return {"chats": chat_store.list_chats(_chat_owner(http, client_id), document)}
 
 
 @app.get("/api/chats/{chat_id}")
-def get_saved_chat(chat_id: UUID, client_id: UUID):
-    chat = chat_store.get_chat(str(chat_id), str(client_id))
+def get_saved_chat(chat_id: UUID, client_id: UUID, http: Request):
+    chat = chat_store.get_chat(str(chat_id), _chat_owner(http, client_id))
     if chat is None:
         raise HTTPException(status_code=404, detail="Chat not found.")
     return chat
 
 
 @app.delete("/api/chats/{chat_id}")
-def delete_saved_chat(chat_id: UUID, client_id: UUID):
-    if not chat_store.delete_chat(str(chat_id), str(client_id)):
+def delete_saved_chat(chat_id: UUID, client_id: UUID, http: Request):
+    if not chat_store.delete_chat(str(chat_id), _chat_owner(http, client_id)):
         raise HTTPException(status_code=404, detail="Chat not found.")
     return {"status": "deleted"}
 
@@ -278,8 +292,9 @@ def warm_provider():
 
 
 @app.get("/api/integrations")
-def integrations_overview():
+def integrations_overview(http: Request):
     """Which outside services (MCP servers) are set up, without connecting to them."""
+    auth_routes._admin(http)  # admins only
     return {"services": registry.overview()}
 
 
@@ -288,8 +303,9 @@ class SwitchRequest(BaseModel):
 
 
 @app.post("/api/integrations/{service_id}/switch")
-def integrations_switch(service_id: str, request: SwitchRequest):
+def integrations_switch(service_id: str, request: SwitchRequest, http: Request):
     """Turn alerts to one service on or off. Remembered in the data folder, so the MCP server follows it too."""
+    auth_routes._admin(http)  # admins only
     try:
         return registry.set_switch(service_id, request.on)
     except KeyError:
@@ -301,35 +317,89 @@ def _approval_state():
 
 
 @app.get("/api/alerts/pending")
-def alerts_pending():
+def alerts_pending(http: Request):
     """Alerts waiting for a person to approve (only when 'ask before sending' is on)."""
+    auth_routes._admin(http)  # admins only
     return _approval_state()
 
 
 @app.post("/api/alerts/approval")
-def alerts_approval(request: SwitchRequest):
+def alerts_approval(request: SwitchRequest, http: Request):
     """Turn 'ask before sending' on or off. Shared with the MCP server and CLI."""
+    auth_routes._admin(http)  # admins only
     approvals.set_required(request.on)
     return _approval_state()
 
 
 @app.post("/api/alerts/pending/{alert_id}/send")
-def alerts_send(alert_id: str):
+def alerts_send(alert_id: str, http: Request):
+    auth_routes._admin(http)  # admins only
     if approvals.approve(alert_id) is None:
         raise HTTPException(status_code=404, detail="That alert is no longer waiting.")
     return _approval_state()
 
 
 @app.post("/api/alerts/pending/{alert_id}/dismiss")
-def alerts_dismiss(alert_id: str):
+def alerts_dismiss(alert_id: str, http: Request):
+    auth_routes._admin(http)  # admins only
     if approvals.dismiss(alert_id) is None:
         raise HTTPException(status_code=404, detail="That alert is no longer waiting.")
     return _approval_state()
 
 
+class RuleRequest(BaseModel):
+    section: str = Field(max_length=100)
+    field: str = Field(max_length=100)
+    op: str = Field(max_length=10)
+    value: str = Field(max_length=100)
+    severity: str = "warning"
+    name: str = Field(default="", max_length=100)
+
+
+@app.get("/api/alert-rules")
+def alert_rules_list(http: Request):
+    auth_routes._admin(http)
+    return {"rules": custom_rules.list_rules(), "fields": custom_rules.fields(), "ops": custom_rules.OPS}
+
+
+@app.post("/api/alert-rules")
+def alert_rules_add(body: RuleRequest, http: Request):
+    auth_routes._admin(http)
+    try:
+        return custom_rules.add_rule(body.section, body.field, body.op, body.value, body.severity, body.name)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.post("/api/alert-rules/preview")
+def alert_rules_preview(body: RuleRequest, http: Request):
+    auth_routes._admin(http)
+    try:
+        return custom_rules.preview(body.model_dump(exclude={"name"}))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.post("/api/alert-rules/{rule_id}/switch")
+def alert_rules_switch(rule_id: str, request: SwitchRequest, http: Request):
+    auth_routes._admin(http)
+    if not custom_rules.set_enabled(rule_id, request.on):
+        raise HTTPException(status_code=404, detail="Rule not found.")
+    return {"ok": True}
+
+
+@app.delete("/api/alert-rules/{rule_id}")
+def alert_rules_delete(rule_id: str, http: Request):
+    auth_routes._admin(http)
+    if not custom_rules.delete_rule(rule_id):
+        raise HTTPException(status_code=404, detail="Rule not found.")
+    return {"ok": True}
+
+
 @app.post("/api/integrations/{service_id}/check")
-def integrations_check(service_id: str):
+def integrations_check(service_id: str, http: Request):
     """Connect to one service's MCP server and list its tools. Sends nothing to the service."""
+    auth_routes._admin(http)  # admins only
     try:
         return registry.check(service_id)
     except KeyError:
@@ -516,8 +586,9 @@ def list_indexed_documents():
 
 
 @app.post("/api/documents")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(http: Request, file: UploadFile = File(...)):
     """Save and index one PDF/DOCX, refusing to overwrite a different same-name report."""
+    auth_routes._admin(http)  # admins only
     content = await file.read(50 * 1024 * 1024 + 1)
     if len(content) > 50 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Files must be 50 MB or smaller.")
@@ -541,8 +612,9 @@ async def upload_document(file: UploadFile = File(...)):
 
 
 @app.post("/api/documents/jobs", status_code=202)
-async def start_document_indexing(file: UploadFile = File(...)):
+async def start_document_indexing(http: Request, file: UploadFile = File(...)):
     """Save a report and start indexing in the background for progress polling."""
+    auth_routes._admin(http)  # admins only
     content = await file.read(50 * 1024 * 1024 + 1)
     if len(content) > 50 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Files must be 50 MB or smaller.")
@@ -573,9 +645,18 @@ def document_overview(source_name: str):
     return overview
 
 
+@app.get("/api/documents/{source_name}/schematic")
+def document_schematic(source_name: str):
+    """Casing, perforations, plugs and cuts of one report, with page numbers, for the well schematic."""
+    if get_document_by_name(source_name) is None:
+        raise HTTPException(status_code=404, detail="Unknown report.")
+    return schematic.build_schematic(source_name)
+
+
 @app.delete("/api/documents/{source_name}")
-def delete_indexed_document(source_name: str):
+def delete_indexed_document(source_name: str, http: Request):
     """Remove one report's file, vectors, and structured rows entirely."""
+    auth_routes._admin(http)  # admins only
     try:
         delete_document(source_name)
     except ValueError as error:

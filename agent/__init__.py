@@ -189,6 +189,8 @@ def run_agent(messages, call_ollama, mode="llm", source_document=None, hosted=Fa
                 record["condition_result"] = step["condition_result"]
             results.append(record)
 
+        if results:
+            progress.emit("step", "Checking the evidence and writing the answer")
         conditional_results = [
             step for step in plan
             if step.get("condition_result") and step.get("status") == "completed"

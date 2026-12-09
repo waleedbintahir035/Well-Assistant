@@ -152,3 +152,45 @@ class EndToEndOverMcpTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WellboreRuleTests(unittest.TestCase):
+    def rows(self, *items):
+        return [{"section": s, "page_number": 2, "record_name": n, "data": d} for s, n, d in items]
+
+    def rules(self, records):
+        return sorted(f["rule"] for f in anomalies.check_records(records, "r.pdf"))
+
+    def test_pipe_larger_than_hole_and_cement_top_below_shoe(self):
+        records = self.rows(("Hole Casing Data", "x", {"string_size_in": 30, "hole_size_in": 24, "md_top_ft": 0, "md_base_ft": 1000, "toc_ft": 1500}))
+        self.assertEqual(self.rules(records), ["cement_top_below_shoe", "string_larger_than_hole"])
+
+    def test_tvd_deeper_than_md_is_flagged(self):
+        records = self.rows(("Casing Punch", "p", {"md_top_ft": 100, "md_base_ft": 200, "tvd_top_ft": 150, "tvd_base_ft": 180}))
+        self.assertEqual(self.rules(records), ["tvd_exceeds_md"])
+
+    def test_perforation_and_plug_below_deepest_casing(self):
+        records = self.rows(
+            ("Hole Casing Data", "c", {"md_top_ft": 0, "md_base_ft": 5000}),
+            ("Perforation", "p", {"md_top_ft": 5200, "md_base_ft": 5300}),
+            ("Solid Plug", "g", {"md_top_ft": 4000, "md_base_ft": 4200}),
+        )
+        found = anomalies.check_records(records, "r.pdf")
+        self.assertEqual([f["rule"] for f in found], ["below_deepest_casing"])
+        self.assertIn("check it is open hole", found[0]["message"])
+
+    def test_overlapping_perforations_but_not_touching_or_separate_ones(self):
+        records = self.rows(
+            ("Perforation", "a", {"md_top_ft": 1000, "md_base_ft": 2000}),
+            ("Perforation", "b", {"md_top_ft": 1500, "md_base_ft": 2500}),
+            ("Perforation", "c", {"md_top_ft": 2500, "md_base_ft": 3000}),  # touches b: fine
+            ("Perforation", "d", {"md_top_ft": 4000, "md_base_ft": 4100}),
+        )
+        self.assertEqual(self.rules(records), ["overlapping_perforations"])
+
+    def test_normal_wellbore_has_no_findings(self):
+        records = self.rows(
+            ("Hole Casing Data", "c", {"string_size_in": 24, "hole_size_in": 28, "md_top_ft": 30, "md_base_ft": 1000, "toc_ft": 500}),
+            ("Perforation", "p", {"md_top_ft": 100, "md_base_ft": 900}),
+        )
+        self.assertEqual(self.rules(records), [])

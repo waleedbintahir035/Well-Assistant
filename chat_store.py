@@ -1,6 +1,7 @@
 """Saves chats in the app's SQLite database so they survive closing the browser.
 
-There is no login. A chat belongs to a random client id the browser keeps in
+With sign-in on, a chat belongs to the signed-in person (the owner column holds "user:email"), so it follows
+them to any browser. With sign-in off it belongs to a random client id the browser keeps in
 localStorage, so it follows that browser, not a person. Messages are stored as
 sent (role, text, and the answer extras such as citations and timing).
 """

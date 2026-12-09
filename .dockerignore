@@ -1,0 +1,11 @@
+.env
+.git
+__pycache__
+chroma_db
+chroma_db_corrupt_backup
+extracted_data
+documents
+dist
+*.egg-info
+install.log
+.claude

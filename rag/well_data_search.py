@@ -4,6 +4,7 @@ import difflib
 import json
 import re
 
+from . import progress
 from .structured_store import connect, list_documents
 from .well_parser import normalize_field
 
@@ -176,6 +177,9 @@ def search_structured_data(query, source_document=None, section=None, limit=200,
                 if str(item[1]["data"]["remove_cement"]).strip().casefold() in {"yes", "y", "true"}
             ]
     records = [record for _, record in matches[:limit]]
+    where = progress.pages_text(records)
+    progress.emit("step", f"Looked up the {requested_section} table: {len(matches)} matching row(s)" + (f", {where}" if where else "")
+                  if requested_section else f"Searched the extracted tables: {len(matches)} matching row(s)" + (f", {where}" if where else ""))
     missing_query = bool(re.search(r"\bmissing|not included|not recorded\b", query, re.IGNORECASE))
     if missing_query:
         return {

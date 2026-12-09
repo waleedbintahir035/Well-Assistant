@@ -131,3 +131,14 @@ claude mcp add well-reports --scope user -- well-reports-mcp
 ```
 
 Opening a cloned folder in Claude Code also works without `claude mcp add`, because `.mcp.json` is committed. In a clone the server and the web app share this folder's `extracted_data/` and `chroma_db/`; an installed copy uses a per-user data folder (`well-reports where`). Set `WELL_HOME` to override either.
+
+## Sign-in with an authenticator app (web app)
+
+The web app asks for **email + password + 6-digit code**. Install the two extra packages (`pip install -r requirements.txt`) and start the server.
+
+1. Open the app. While no account exists, it asks for the first admin's email, shows a QR code, and you choose a password.
+2. Admin: gear > **Users** > enter an email > **Invite**. The person gets an email with a QR code and a one-time link (valid 72 hours). They scan it, choose a password and type the first code.
+3. To email invites, set `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` (and `SMTP_SECURITY=ssl` for port 465) in `.env`. Without them the Users panel shows the link to send yourself. Set `APP_URL` if the app is reached by a different address than the admin's browser uses.
+4. `WELL_AUTH=off` turns sign-in off (single-user local use). If codes keep failing because the server clock is off and cannot be synced, set `TOTP_WINDOW=2` (accepts codes up to about 75 seconds off); fixing the clock is better.
+
+Passwords are scrypt-hashed, codes work once, five wrong tries lock an email for 5 minutes, sessions last 12 hours and end on restart. The QR code in the email contains the account's secret, so treat the email as sensitive. Use HTTPS if the app is reachable over a network.

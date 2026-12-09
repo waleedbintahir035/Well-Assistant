@@ -24,3 +24,12 @@ def emit(stage, detail=None):
         callback(stage, detail)
     except Exception:
         pass
+
+
+def pages_text(items, limit=6):
+    """"pages 3, 5, 9" for the page numbers found in a list of dicts (empty string if none)."""
+    found = sorted({item.get("page_number") for item in items if isinstance(item, dict) and isinstance(item.get("page_number"), int)})
+    if not found:
+        return ""
+    shown = ", ".join(str(number) for number in found[:limit]) + (" ..." if len(found) > limit else "")
+    return f"page{'s' if len(found) > 1 else ''} {shown}"
