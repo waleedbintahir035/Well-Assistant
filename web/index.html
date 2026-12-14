@@ -7,10 +7,9 @@
     <title>LMKR — Well Assistant</title>
     <link rel="icon" type="image/png" href="/assets/lmkr-logo.png" />
     <script>try{var t=localStorage.getItem("theme");if(t==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}</script>
-    <link rel="stylesheet" href="/styles.css?v=60" />
+    <link rel="stylesheet" href="/styles.css?v=63" />
   </head>
   <body>
-    <canvas id="starfield" aria-hidden="true"></canvas>
     <!-- FILES VIEW: the landing screen. No chat is shown until a report is
          selected here and "Chat" is pressed - see app.js's showView(). -->
     <div class="files-view" id="files-view">
@@ -202,7 +201,7 @@
 
         <div class="sidebar-footer">
           <span class="footer-dot" aria-hidden="true"></span>
-          <span id="provider-label">POWERED BY OLLAMA</span>
+          <span id="provider-label">Answers by Ollama</span>
         </div>
       </aside>
 
@@ -225,9 +224,9 @@
         <section class="conversation" id="conversation" aria-live="polite">
           <div class="welcome" id="welcome">
             <div class="welcome-icon" aria-hidden="true"><img src="/assets/lmkr-logo.png" alt="" /></div>
-            <p class="eyebrow">LMKR AI ASSISTANT</p>
-            <h1>A little intelligence.<br /><span>A lot of possibility.</span></h1>
-            <p class="welcome-copy" id="welcome-copy">Ask anything about this report. Everything runs locally on this device.</p>
+            <p class="eyebrow">LMKR well report assistant</p>
+            <h1>Ask about this well report.<br /><span>Every answer cites its page.</span></h1>
+            <p class="welcome-copy" id="welcome-copy">Questions run against the indexed report, and answers link to the pages they came from.</p>
             <div class="suggestions" id="suggestions">
               <button type="button" class="suggestion" data-prompt="What is the well name?">
                 <span class="suggestion-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-4 12.7V17a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-2.3A7 7 0 0 0 12 2ZM9 21h6" /></svg></span>
@@ -326,8 +325,7 @@
       </main>
     </div>
     <script src="/vendor/pdf.min.js"></script>
-    <script src="/starfield.js?v=38" defer></script>
-    <script src="/app.js?v=56" defer></script>
+    <script src="/app.js?v=58" defer></script>
     <script src="/auth.js?v=5" defer></script>
     <script src="/schematic.js?v=5" defer></script>
     <script src="/logs.js?v=5" defer></script>

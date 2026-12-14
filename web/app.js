@@ -375,6 +375,8 @@ function selectDocument(filename) {
   selectedDocument = filename;
   sessionStorage.setItem("selectedDocument", filename);
   chatDocNameText.textContent = filename;
+  promptInput.placeholder = "Ask about this report…";
+  applyProvider();
   chatDocNameText.closest(".chat-doc-pill").title = filename;
   // Restores this report's own chat if one already exists (e.g. the user
   // went back to "All reports" and is now reopening the same report),
@@ -1544,7 +1546,7 @@ function applyProvider() {
     if (!info.available) item.title = "No Gemini key is configured on the server.";
   });
   document.querySelectorAll(".topbar-model-name").forEach((el) => { el.textContent = chosen.model; });
-  document.querySelector("#provider-label").textContent = `POWERED BY ${chosen.label.toUpperCase()}`;
+  document.querySelector("#provider-label").textContent = `Answers by ${chosen.label}`;
   document.querySelector("#welcome-copy").textContent = chosen.local
     ? "Ask anything about this report. Everything runs locally on this device."
     : `Ask anything about this report. Reports are indexed on this device; answers are written by ${chosen.label}.`;
@@ -1804,6 +1806,7 @@ loadModelName();
 // required - no chat is shown until a report is explicitly selected.
 if (selectedDocument) {
   chatDocNameText.textContent = selectedDocument;
+  promptInput.placeholder = "Ask about this report…";
   chatDocNameText.closest(".chat-doc-pill").title = selectedDocument;
   loadChatFor(selectedDocument);
   renderHistory();
@@ -1834,6 +1837,9 @@ function openDrillingChat() {
   renderHistory();
   restoreFromServer(DRILLING_SOURCE);
   showReferencesPlaceholder("Calculators show their formula, inputs and working in the answer.");
+  const welcomeCopy = document.querySelector("#welcome-copy");
+  if (welcomeCopy) welcomeCopy.textContent = "Pick an equation or type the values. Every answer shows the formula, inputs and working.";
+  promptInput.placeholder = "Type values for an equation";
   showView("chat");
   updateSendButton();
   promptInput.focus();

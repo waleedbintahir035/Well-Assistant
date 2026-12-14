@@ -11,7 +11,7 @@ import time
 
 
 def _answer(title, result, formula, inputs, working, notes=()):
-    lines = [f"**{title}: {result}**", "", f"Formula: {formula}", "Inputs:"]
+    lines = [f"{title}: {result}", "", f"Formula: {formula}", "Inputs:"]
     lines += [f"- {label} = {value} ({source})" for label, value, source in inputs]
     lines += ["", f"Working: {working}"]
     if notes:
