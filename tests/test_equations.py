@@ -35,6 +35,15 @@ class EquationTests(unittest.TestCase):
         self.assertIn("default set in Settings", m)
         self.assertIn("added by an admin", m)
 
+    def test_number_with_another_variables_unit_is_not_stolen(self):
+        # "annular pressure loss at 10,000 ft": the 10,000 belongs to the depth, not to the pressure loss
+        self.add(name="ECD", formula="ECD = MW + APL/(0.052*TVD)", keywords="ecd", result_unit="ppg", variables=[
+            {"symbol": "MW", "label": "mud weight", "unit": "ppg"},
+            {"symbol": "APL", "label": "annular pressure loss", "unit": "psi"},
+            {"symbol": "TVD", "label": "true vertical depth", "unit": "ft"}])
+        m = self.ask("What's the ECD with 12 ppg mud, 250 psi annular pressure loss at 10,000 ft?")
+        self.assertIn("12.48 ppg", m)
+
     def test_missing_value_is_asked(self):
         self.add()
         self.assertIn("depth", self.ask("calculate bottomhole pressure with 12 ppg"))

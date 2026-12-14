@@ -13,3 +13,4 @@ documents/
 *.egg-info/
 build/
 dist/
+.langgraph_api/

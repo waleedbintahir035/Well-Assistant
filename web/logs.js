@@ -34,13 +34,13 @@
   const isResistivity = (curve) => /^(res|ild|lld|rt|ilm|lls|rxo)/i.test(curve.mnemonic) || /resistiv/i.test(curve.description);
 
   // One track per curve. Resistivity uses a log scale when it spans more than two decades, as in a normal log display.
-  function draw(data, details, highlight) {
+  function draw(data, details, highlight, view) {
     const curves = data.curves.filter((curve) => curve.min !== null);
     const depths = data.depth;
     const unit = data.summary.depth_unit;
     const trackW = 150, gap = 14, left = 64, top = 56, height = 760;
     const width = left + curves.length * (trackW + gap) + 12;
-    const d0 = Math.min(...depths), d1 = Math.max(...depths);
+    const d0 = view.v0, d1 = view.v1;
     const y = (depth) => top + ((depth - d0) / (d1 - d0 || 1)) * height;
     const svg = svgEl("svg", { viewBox: `0 0 ${width} ${top + height + 24}`, class: "schematic-svg log-svg", role: "img", "aria-label": `Log chart of ${data.summary.name}` });
 
@@ -74,6 +74,7 @@
       let path = "", pen = false;
       depths.forEach((depth, i) => {
         const value = curve.values[i];
+        if (depth < d0 - (d1 - d0) * 0.02 || depth > d1 + (d1 - d0) * 0.02) { pen = false; return; }
         if (value === null || (useLog && value <= 0)) { pen = false; return; }
         path += `${pen ? "L" : "M"}${x(value).toFixed(1)} ${y(depth).toFixed(1)} `;
         pen = true;
@@ -99,7 +100,7 @@
       if (py < top || py > top + height) { cursor.setAttribute("visibility", "hidden"); return; }
       const depth = d0 + ((py - top) / height) * (d1 - d0);
       let best = 0;
-      depths.forEach((value, i) => { if (Math.abs(value - depth) < Math.abs(depths[best] - depth)) best = i; });
+      depths.forEach((value, i) => { if (value >= d0 && value <= d1 && Math.abs(value - depth) < Math.abs(depths[best] - depth)) best = i; });
       cursor.setAttribute("y1", y(depths[best])); cursor.setAttribute("y2", y(depths[best]));
       cursor.setAttribute("visibility", "visible");
       readout(depths[best], best);
@@ -138,7 +139,45 @@
       side.append(details);
       if (highlight) side.append(makeEl("p", "tool-note", `Highlighted: ${number(highlight.top)}${highlight.top === highlight.base ? "" : ` to ${number(highlight.base)}`} ${info.depth_unit}`));
       if (data.downsampled) side.append(makeEl("p", "tool-note", "Large log: every nth sample is drawn. Values in answers use every sample."));
-      layout.append(draw(data, details, highlight), side);
+      const full = { lo: Math.min(...data.depth), hi: Math.max(...data.depth) };
+      const view = { v0: full.lo, v1: full.hi };
+      const holder = makeEl("div", "log-holder");
+      const render = () => holder.replaceChildren(draw(data, details, highlight, view));
+      const zoom = (factor, centre) => {
+        const span = view.v1 - view.v0, mid = centre === undefined ? (view.v0 + view.v1) / 2 : centre;
+        const next = Math.min(full.hi - full.lo, Math.max((full.hi - full.lo) / 2000, span * factor));
+        const ratio = (mid - view.v0) / (span || 1);
+        view.v0 = mid - ratio * next; view.v1 = view.v0 + next;
+        if (view.v0 < full.lo) { view.v1 += full.lo - view.v0; view.v0 = full.lo; }
+        if (view.v1 > full.hi) { view.v0 -= view.v1 - full.hi; view.v1 = full.hi; }
+        view.v0 = Math.max(full.lo, view.v0);
+        render();
+      };
+      const bar = makeEl("div", "log-zoom");
+      [["+", "Zoom in", () => zoom(0.5)], ["-", "Zoom out", () => zoom(2)], ["Reset", "Show the whole log", () => { view.v0 = full.lo; view.v1 = full.hi; render(); }]].forEach(([text, label, act]) => {
+        const b = makeEl("button", "secondary-button", text); b.type = "button"; b.title = label; b.setAttribute("aria-label", label);
+        b.addEventListener("click", act); bar.append(b);
+      });
+      bar.append(makeEl("span", "tool-note", "Scroll over the chart to zoom, drag to move."));
+      const depthAt = (event) => {
+        const svg = holder.querySelector("svg"), box = svg.getBoundingClientRect();
+        const vb = svg.viewBox.baseVal, py = (event.clientY - box.top) * (vb.height / box.height);
+        return view.v0 + Math.min(1, Math.max(0, (py - 56) / 760)) * (view.v1 - view.v0);
+      };
+      holder.addEventListener("wheel", (event) => { event.preventDefault(); zoom(event.deltaY < 0 ? 0.8 : 1.25, depthAt(event)); }, { passive: false });
+      let drag = null;
+      holder.addEventListener("mousedown", (event) => { drag = { y: event.clientY, v0: view.v0, v1: view.v1 }; });
+      window.addEventListener("mouseup", () => { drag = null; });
+      holder.addEventListener("mousemove", (event) => {
+        if (!drag || !(event.buttons & 1)) return;
+        const svg = holder.querySelector("svg"), box = svg.getBoundingClientRect();
+        const span = drag.v1 - drag.v0, shift = -((event.clientY - drag.y) / box.height) * (svg.viewBox.baseVal.height / 760) * span;
+        const moved = Math.max(full.lo - drag.v0, Math.min(full.hi - drag.v1, shift));
+        view.v0 = drag.v0 + moved; view.v1 = drag.v1 + moved; render();
+      });
+      render();
+      const left = makeEl("div", "log-left"); left.append(bar, holder);
+      layout.append(left, side);
       card.append(layout);
     } catch (error) {
       body.className = "tool-error";
@@ -157,9 +196,11 @@
     previous(body, text);
     const item = knownLogs.find((log) => String(text).includes(log.name));
     if (!item) return;
-    const inside = (String(text).match(/\d{1,3}(?:,\d{3})+|\d{4,6}/g) || [])
+    const clean = String(text).replace(/[\d,]+\s+(samples?|points?|readings?|rows?)/gi, "");
+    const span = clean.match(/between\s+([\d,]+(?:\.\d+)?)\s*(?:ft|m)?\s+and\s+([\d,]+(?:\.\d+)?)/i);
+    const inside = span ? span.slice(1, 3).map((v) => Number(v.replace(/,/g, ""))) : ((clean.match(/\d{1,3}(?:,\d{3})+|\d{4,6}/g) || [])
       .map((value) => Number(value.replace(/,/g, "")))
-      .filter((value) => value >= item.start && value <= item.stop);
+      .filter((value) => value >= item.start && value <= item.stop));
     const highlight = inside.length ? { top: Math.min(...inside), base: Math.max(...inside) } : null;
     const chart = makeEl("button", "secondary-button schematic-ask", "Show on log chart");
     chart.type = "button";

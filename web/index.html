@@ -7,7 +7,7 @@
     <title>LMKR — Well Assistant</title>
     <link rel="icon" type="image/png" href="/assets/lmkr-logo.png" />
     <script>try{var t=localStorage.getItem("theme");if(t==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}</script>
-    <link rel="stylesheet" href="/styles.css?v=57" />
+    <link rel="stylesheet" href="/styles.css?v=60" />
   </head>
   <body>
     <canvas id="starfield" aria-hidden="true"></canvas>
@@ -281,16 +281,16 @@
                 </button>
               </div>
             </div>
-            <div class="mode-picker" id="mode-picker" hidden>
+            <div class="mode-picker" id="mode-picker">
               <button type="button" class="mode-picker-button" id="mode-picker-button" aria-haspopup="true" aria-expanded="false">
                 <svg class="mode-picker-icon icon-smart" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z" /></svg>
                 <svg class="mode-picker-icon icon-llm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 13.8 8.4 19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z" /></svg>
                 <svg class="mode-picker-icon icon-langchain" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M9 15 15 9M8 13l-2 2a3 3 0 0 0 4 4l2-2M16 11l2-2a3 3 0 0 0-4-4l-2 2" /></svg>
-                <span id="mode-picker-label">LLM search</span>
+                <span id="mode-picker-label">Standard agent</span>
                 <svg class="mode-picker-caret" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
               </button>
               <div class="mode-menu" id="mode-menu" role="menu" hidden>
-                <button type="button" class="mode-menu-item" data-mode="smart" role="menuitemradio" aria-checked="false">
+                <button type="button" class="mode-menu-item" data-mode="smart" hidden role="menuitemradio" aria-checked="false">
                   <span class="mode-menu-icon icon-smart" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z" /></svg></span>
                   <span class="mode-menu-text">
                     <strong>Smart search</strong>
@@ -301,16 +301,16 @@
                 <button type="button" class="mode-menu-item active" data-mode="llm" role="menuitemradio" aria-checked="true">
                   <span class="mode-menu-icon icon-llm" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 13.8 8.4 19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z" /></svg></span>
                   <span class="mode-menu-text">
-                    <strong>LLM search</strong>
-                    <small>Model reads the retrieved evidence and writes the answer.</small>
+                    <strong>Standard agent</strong>
+                    <small>Our hand-written agent: planner, tools, Gemini or Ollama.</small>
                   </span>
                   <span class="mode-menu-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
                 </button>
                 <button type="button" class="mode-menu-item" data-mode="langchain" role="menuitemradio" aria-checked="false">
                   <span class="mode-menu-icon icon-langchain" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 15 15 9M8 13l-2 2a3 3 0 0 0 4 4l2-2M16 11l2-2a3 3 0 0 0-4-4l-2 2" /></svg></span>
                   <span class="mode-menu-text">
-                    <strong>LangChain (demo)</strong>
-                    <small>Experimental: answered by the separate LangChain agent instead.</small>
+                    <strong>LangChain / LangGraph</strong>
+                    <small>Same question answered by the LangGraph agent, to compare.</small>
                   </span>
                   <span class="mode-menu-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10" /></svg></span>
                 </button>
@@ -327,10 +327,11 @@
     </div>
     <script src="/vendor/pdf.min.js"></script>
     <script src="/starfield.js?v=38" defer></script>
-    <script src="/app.js?v=52" defer></script>
+    <script src="/app.js?v=56" defer></script>
     <script src="/auth.js?v=5" defer></script>
     <script src="/schematic.js?v=5" defer></script>
-    <script src="/logs.js?v=3" defer></script>
+    <script src="/logs.js?v=5" defer></script>
+    <script src="/graph.js?v=2" defer></script>
     <script src="/rules.js?v=1" defer></script>
     <script src="/equations.js?v=3" defer></script>
     <script src="/settings-skin.js?v=1" defer></script>

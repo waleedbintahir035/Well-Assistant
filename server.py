@@ -229,6 +229,8 @@ class ChatRequest(BaseModel):
     source_document: str | None = None
     # Which model backend answers this question; None uses the server default.
     provider: Literal["gemini", "ollama"] | None = None
+    # "langgraph" answers with the LangGraph version of the agent (langchain_variant/pure.py).
+    engine: Literal["standard", "langgraph"] = "standard"
 
 
 app = FastAPI(title="LMKR Well Report Assistant API")
@@ -572,10 +574,14 @@ def chat_stream(request: ChatRequest):
                 events.put({"type": "done", "chat_id": str(request.chat_id), "streamed": False,
                             "provider_used": "code", **log_reply})
                 return
-            status, result = run_agent(
-                messages, caller, request.mode, source_document=request.source_document,
-                hosted=resolve_provider(request.provider) == "gemini",
-            )
+            hosted = resolve_provider(request.provider) == "gemini"
+            if request.engine == "langgraph":
+                from langchain_variant.pure import run_pure
+                status, result = run_pure(messages, request.source_document, hosted, on_token, used)
+            else:
+                status, result = run_agent(
+                    messages, caller, request.mode, source_document=request.source_document, hosted=hosted,
+                )
             if status != 200:
                 events.put({"type": "error", "error": result.get("error", "The chat request failed.")})
             else:
@@ -605,33 +611,37 @@ def chat_stream(request: ChatRequest):
     )
 
 
+@app.get("/api/langgraph")
+def langgraph_structure():
+    """Nodes and edges of the LangGraph engine, for the in-app graph viewer."""
+    from langchain_variant.studio import graph
+    drawn = graph.get_graph()
+    return {
+        "nodes": [node for node in drawn.nodes],
+        "edges": [{"from": e.source, "to": e.target, "conditional": bool(e.conditional)} for e in drawn.edges],
+    }
+
+
 @app.post("/api/chat/langchain")
 def chat_langchain(request: ChatRequest):
-    """Experimental: answer with the LangChain agent in langchain_variant/.
+    """Same question through the LangGraph version of the agent (langchain_variant/pure.py).
 
-    Separate endpoint, separate code path - this never runs unless called
-    directly (e.g. with curl), so it cannot affect /api/chat above. Not
-    wired into the web UI. Requires `pip install -r requirements-langchain.txt`.
+    Uses the same model call, tools, page-aware search and vision reading as /api/chat,
+    so the two engines can be compared on orchestration alone.
     """
-    try:
-        from langchain_variant.agent import run_langchain_agent
-    except ImportError as error:
-        raise HTTPException(
-            status_code=501,
-            detail=(
-                "LangChain packages are not installed. Run: "
-                "pip install -r requirements-langchain.txt"
-            ),
-        ) from error
     messages = [message.model_dump() for message in request.messages]
     if not messages or messages[-1]["role"] != "user":
         raise HTTPException(status_code=422, detail="The last message must be from the user.")
-    try:
-        answer = run_langchain_agent(messages)
-    except Exception as error:
-        log.exception("LangChain agent request failed")
-        raise HTTPException(status_code=502, detail=str(error)) from error
-    return {"chat_id": str(request.chat_id), "message": answer}
+    code_reply = _well_log_reply(messages, request.source_document)
+    if code_reply is not None:  # logs and equations are computed in code by both engines
+        return {"chat_id": str(request.chat_id), "provider_used": "code", **code_reply}
+    from langchain_variant.pure import run_pure
+    used = {}
+    status, result = run_pure(messages, request.source_document,
+                              resolve_provider(request.provider) == "gemini", None, used)
+    if status != 200:
+        return JSONResponse(status_code=status, content=result)
+    return {"chat_id": str(request.chat_id), "provider_used": used.get("provider"), **result}
 
 
 class TableExport(BaseModel):

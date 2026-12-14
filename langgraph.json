@@ -1,0 +1,5 @@
+{
+  "dependencies": ["."],
+  "graphs": { "well_reports": "./langchain_variant/studio.py:graph" },
+  "env": ".env"
+}

@@ -786,3 +786,11 @@ body.role-user [data-settings-tab="admin"], body.role-user .schematic-ask-admin 
 .eq-var-card .eq-field:last-child { grid-column: 1 / -1; }
 .eq-var-remove { flex: none; height: 36px; }
 @media (max-width: 560px) { .eq-var-card { grid-template-columns: 1fr; } }
+
+.log-left{min-width:0}.log-zoom{display:flex;gap:8px;align-items:center;margin-bottom:8px}.log-zoom .secondary-button{padding:4px 12px}.log-holder{cursor:grab}.log-holder:active{cursor:grabbing}
+
+.graph-path{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0;font-size:12px}.graph-node{padding:2px 9px;border-radius:999px;border:1px solid rgba(227,167,255,.35);color:var(--accent-langchain,#e3a7ff);background:rgba(227,167,255,.08)}.graph-arrow{color:var(--faint,#888)}
+
+.graph-view{margin-left:6px;padding:2px 10px;border-radius:999px;border:1px solid rgba(227,167,255,.5);background:transparent;color:inherit;font-size:12px;cursor:pointer}.graph-view:hover{background:rgba(227,167,255,.15)}
+.graph-svg{width:100%;height:auto;max-height:60vh}.graph-box rect{fill:rgba(255,255,255,.04);stroke:rgba(255,255,255,.25)}.graph-box text{fill:#bbb;font-size:12px}.graph-box.hot rect{fill:rgba(227,167,255,.2);stroke:#e3a7ff}.graph-box.hot text{fill:#fff;font-weight:600}.graph-box.term rect{stroke-dasharray:3 3}
+.graph-edge{fill:none;stroke:rgba(255,255,255,.28);stroke-width:1.4}.graph-edge.cond{stroke-dasharray:5 4}.graph-edge.hot{stroke:#e3a7ff;stroke-width:2.6;stroke-dasharray:none}.graph-notes{margin-top:6px}

@@ -1097,6 +1097,22 @@ function addAnswerExtras(wrap, meta) {
   }
   if (bar.childElementCount) wrap.append(bar);
   if (meta.anomalies && meta.anomalies.length) wrap.append(buildAnomalyWarning(meta.anomalies));
+  if (meta.graphPath && meta.graphPath.length) {
+    const path = document.createElement("div");
+    path.className = "graph-path";
+    path.title = "The LangGraph nodes this question went through";
+    meta.graphPath.forEach((node, i) => {
+      if (i) path.append(Object.assign(document.createElement("span"), { className: "graph-arrow", textContent: "\u2192" }));
+      path.append(Object.assign(document.createElement("span"), { className: "graph-node", textContent: node }));
+    });
+    const view = document.createElement("button");
+    view.type = "button";
+    view.className = "graph-view";
+    view.textContent = "View graph";
+    view.addEventListener("click", () => window.openGraphView && window.openGraphView(meta.graphPath));
+    path.append(view);
+    wrap.append(path);
+  }
   if (meta.trace || (meta.steps && meta.steps.length)) wrap.append(buildTracePanel(meta.trace || {}, meta.steps));
   if (meta.followups && meta.followups.length) {
     // Only the newest answer offers follow-ups; drop the previous set.
@@ -1122,7 +1138,7 @@ function addAnswerExtras(wrap, meta) {
 // Tells the user when the answer came from a different backend than they chose
 // (e.g. Gemini was unreachable and the local model stepped in).
 function providerNotice(used) {
-  if (!used || !provider || used === provider || !providerInfo) return null;
+  if (!used || used === "code" || used === "langchain" || !provider || used === provider || !providerInfo) return null; // "code" = computed, no model involved
   const label = (id) => (providerInfo.providers.find((p) => p.id === id) || {}).label || id;
   return `Answered by ${label(used)} (${label(provider)} was unavailable)`;
 }
@@ -1262,7 +1278,7 @@ async function sendMessage(text) {
   promptInput.style.height = "auto";
   busy = true;
   updateSendButton();
-  const useStream = searchMode !== "langchain";
+  const useStream = true;
   const tracker = useStream ? createProgressTracker() : null;
   const typer = tracker ? createTypewriter(tracker.body, () => {
     tracker.message.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1286,6 +1302,7 @@ async function sendMessage(text) {
         mode: searchMode === "langchain" ? "llm" : searchMode,
         source_document: selectedDocument,
         provider: searchMode === "smart" ? null : provider,
+        engine: searchMode === "langchain" ? "langgraph" : "standard",
       }),
     });
     let result;
@@ -1324,6 +1341,7 @@ async function sendMessage(text) {
       notice: providerNotice(result.provider_used),
       anomalies: result.anomalies || [],
       confidence: result.confidence || null,
+      graphPath: result.graph_path || null,
       // Keep the saved chat small: very large tables are not stored for reload.
       table: result.table && result.table.rows.length <= 200 ? result.table : null,
     };

@@ -323,6 +323,20 @@ def _grab(equation, question):
     def free(m):
         return not any(m.start() < b and a < m.end() for a, b in taken)
 
+    def unit_names(item):
+        return [item["unit"]] * bool(item["unit"]) + [name for name, _ in parse_alts(item.get("alts", ""))[0]]
+
+    def belongs_to_other(m, item, question):
+        """True when the number just matched is followed by another variable's unit ('... loss at 10,000 ft')."""
+        rest = question[m.end():]
+        for other in equation["variables"]:
+            if other is item:
+                continue
+            for name in unit_names(other):
+                if re.match(r"\s*" + re.escape(name) + r"(?![A-Za-z0-9_])", rest, re.I):
+                    return True
+        return False
+
     for item in equation["variables"]:
         symbol, label, unit = item["symbol"], item["label"], item["unit"]
         units, choices = parse_alts(item.get("alts", ""))
@@ -337,7 +351,7 @@ def _grab(equation, question):
         connector = r"\s*(?:=|:|of|is|at)\s*" if len(symbol) == 1 else r"\s*(?:=|:|of|is|at)?\s*"
         for name, connect in ((symbol, connector), (label, r"\s*(?:=|:|of|is|at)?\s*")):
             m = re.search(r"(?<![A-Za-z0-9_])" + re.escape(name) + r"(?![A-Za-z0-9_])" + connect + NUM, question, re.I)
-            if m and free(m):
+            if m and free(m) and not belongs_to_other(m, item, question):
                 found[symbol] = (float(m.group(1).replace(",", "")), "you gave this")
                 taken.append(m.span())
                 break
