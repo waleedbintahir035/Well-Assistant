@@ -25,6 +25,9 @@ from alerts import custom_rules
 import auth_routes
 import chat_store
 import schematic
+import well_logs
+import drilling_calc
+import equations
 import llm_gemini
 from integrations import approvals, registry
 from agent import run_agent
@@ -177,8 +180,26 @@ def provider_info():
     }
 
 
+def _well_log_reply(messages, source_document=None):
+    """Answer a question about an uploaded LAS well log straight from the file (no model), else None."""
+    try:
+        question = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+        calc = drilling_calc.reply_payload(question)
+        if calc is not None:
+            return calc
+        if source_document == drilling_calc.DRILLING_SOURCE:
+            return drilling_calc.help_payload()
+        return well_logs.reply_payload(question, source_document)
+    except Exception:
+        log.exception("Well log lookup failed; falling back to the normal agent")
+        return None
+
+
 def chat_response(messages, mode="llm", source_document=None, provider=None):
     """Run the shared agent workflow for a conversation."""
+    log_reply = _well_log_reply(messages, source_document)
+    if log_reply is not None:
+        return 200, log_reply
     used = {}
 
     def caller(*args, **kwargs):
@@ -396,6 +417,90 @@ def alert_rules_delete(rule_id: str, http: Request):
     return {"ok": True}
 
 
+class EquationVariable(BaseModel):
+    symbol: str = Field(max_length=21)
+    label: str = Field(default="", max_length=60)
+    unit: str = Field(default="", max_length=20)
+    default: str | float | None = None
+    alts: str = Field(default="", max_length=200)
+
+
+class EquationRequest(BaseModel):
+    name: str = Field(max_length=80)
+    formula: str = Field(max_length=300)
+    variables: list[EquationVariable] = Field(max_length=30)
+    keywords: str = Field(max_length=300)
+    result_unit: str = Field(default="", max_length=20)
+    notes: str = Field(default="", max_length=300)
+    test_values: dict[str, str | float] = {}
+
+
+@app.get("/api/equations")
+def equations_public():
+    """The enabled equations (any signed-in person): Drilling engineer mode shows them as examples."""
+    return {"equations": [{"id": e["id"], "name": e["name"], "formula": e["formula"], "variables": e["variables"],
+                           "result_unit": e["result_unit"], "example": e.get("example") or f"Calculate {e['name']}"}
+                          for e in equations.list_equations(enabled_only=True)]}
+
+
+@app.get("/api/equation-settings")
+def equations_admin_list(http: Request):
+    auth_routes._admin(http)
+    return {"equations": equations.list_equations(), "functions": sorted(equations.FUNCTIONS)}
+
+
+@app.post("/api/equation-settings")
+def equations_admin_add(body: EquationRequest, http: Request):
+    auth_routes._admin(http)
+    try:
+        return equations.add_equation(body.name, body.formula, [v.model_dump() for v in body.variables],
+                                      body.keywords, body.result_unit, body.notes)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.put("/api/equation-settings/{equation_id}")
+def equations_admin_edit(equation_id: str, body: EquationRequest, http: Request):
+    auth_routes._admin(http)
+    try:
+        return equations.update_equation(equation_id, body.name, body.formula, [v.model_dump() for v in body.variables],
+                                         body.keywords, body.result_unit, body.notes)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Equation not found.")
+
+
+@app.post("/api/equation-settings/test")
+def equations_admin_test(body: EquationRequest, http: Request):
+    auth_routes._admin(http)
+    try:
+        return equations.test_equation(body.name, body.formula, [v.model_dump() for v in body.variables],
+                                       body.keywords, body.test_values)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.post("/api/equation-settings/{equation_id}/switch")
+def equations_admin_switch(equation_id: str, request: SwitchRequest, http: Request):
+    auth_routes._admin(http)
+    if not equations.set_enabled(equation_id, request.on):
+        raise HTTPException(status_code=404, detail="Equation not found.")
+    return {"ok": True}
+
+
+@app.delete("/api/equation-settings/{equation_id}")
+def equations_admin_delete(equation_id: str, http: Request):
+    auth_routes._admin(http)
+    try:
+        removed = equations.delete_equation(equation_id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    if not removed:
+        raise HTTPException(status_code=404, detail="Equation not found.")
+    return {"ok": True}
+
+
 @app.post("/api/integrations/{service_id}/check")
 def integrations_check(service_id: str, http: Request):
     """Connect to one service's MCP server and list its tools. Sends nothing to the service."""
@@ -462,6 +567,11 @@ def chat_stream(request: ChatRequest):
     def work():
         progress.set_listener(on_stage)
         try:
+            log_reply = _well_log_reply(messages, request.source_document)
+            if log_reply is not None:
+                events.put({"type": "done", "chat_id": str(request.chat_id), "streamed": False,
+                            "provider_used": "code", **log_reply})
+                return
             status, result = run_agent(
                 messages, caller, request.mode, source_document=request.source_document,
                 hosted=resolve_provider(request.provider) == "gemini",
@@ -566,6 +676,48 @@ def export_xlsx(table: TableExport):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'},
     )
+
+
+@app.get("/api/logs")
+def list_well_logs():
+    """LAS well logs that have been uploaded."""
+    return {"logs": well_logs.list_logs()}
+
+
+@app.post("/api/logs")
+async def upload_well_log(http: Request, file: UploadFile = File(...)):
+    """Save one LAS well log (admins only). It is checked before anything is stored."""
+    auth_routes._admin(http)
+    content = await file.read(well_logs.MAX_LAS_BYTES + 1)
+    try:
+        return well_logs.save_las(file.filename or "", content)
+    except FileExistsError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except well_logs.LasError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.get("/api/logs/{name}")
+def well_log_chart(name: str):
+    """Depth and curve values of one log, for the log chart."""
+    try:
+        return well_logs.chart_data(name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Unknown log.")
+    except well_logs.LasError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@app.delete("/api/logs/{name}")
+def delete_well_log(name: str, http: Request):
+    auth_routes._admin(http)
+    try:
+        well_logs.delete_las(name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Unknown log.")
+    except well_logs.LasError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"status": "deleted", "name": name}
 
 
 @app.get("/api/documents")

@@ -1,5 +1,7 @@
 """Extract page text and tables from searchable or scanned PDF reports."""
 
+from concurrent.futures import ThreadPoolExecutor
+import logging
 from io import BytesIO
 import re
 from statistics import median
@@ -7,8 +9,12 @@ from statistics import median
 from .errors import DocumentProcessingError, OcrUnavailableError
 from .heading_detection import is_heading_text
 from .image_ocr import ocr_image, tesseract_status
+from .image_prep import clean_for_ocr, render_scale
+from .page_vision import indexing_enabled, noise_score, poor_text, read_page_bytes
 from .models import DocumentBlock
 from .table_extractor import extract_table, table_to_text
+
+log = logging.getLogger(__name__)
 
 
 def extract_pdf(content, source_name, source_path, progress_callback=None):
@@ -21,6 +27,9 @@ def extract_pdf(content, source_name, source_path, progress_callback=None):
     blocks = []
     active_section = None
     ocr_available, ocr_error = tesseract_status()
+    vision_on = indexing_enabled()
+    vision_pool = ThreadPoolExecutor(max_workers=4) if vision_on else None
+    vision_jobs = []  # (page_number, first_block, end_block, section, future)
     try:
         with pdfplumber.open(BytesIO(content)) as pdf:
             if not pdf.pages:
@@ -93,6 +102,14 @@ def extract_pdf(content, source_name, source_path, progress_callback=None):
                         if _classify_line(line, following_lines, line_styles)[0]:
                             heading_timeline.append((position_lines[line_index]["top"], line.rstrip(":").strip()))
 
+                vision_future = None
+                if vision_on and not tables and poor_text(text):
+                    # Handwriting and heavy noise defeat OCR: a vision model reads
+                    # the page image instead (cached; results are merged below).
+                    vision_future = vision_pool.submit(read_page_bytes, content, source_name, page_number)
+                    page_ocr_used = True
+                first_block = len(blocks)
+
                 page_lines = [
                     line.strip() for line in text.splitlines()
                     if line.strip() and _furniture_key(line) not in page_furniture
@@ -159,6 +176,8 @@ def extract_pdf(content, source_name, source_path, progress_callback=None):
                             extraction_method="image_ocr",
                             warning=warning,
                         ))
+                if vision_future is not None:
+                    vision_jobs.append((page_number, first_block, len(blocks), active_section, vision_future))
                 if progress_callback:
                     progress_callback(
                         5 + int(50 * page_number / len(pdf.pages)),
@@ -169,6 +188,32 @@ def extract_pdf(content, source_name, source_path, progress_callback=None):
         raise
     except Exception as error:
         raise DocumentProcessingError(f"Could not read PDF '{source_name}': {error}") from error
+    finally:
+        if vision_pool is not None:
+            vision_pool.shutdown(wait=False)
+
+    # Swap in the vision readings, last page first so earlier block positions stay valid.
+    for page_number, first, end, section, future in reversed(vision_jobs):
+        try:
+            reading = future.result()
+        except Exception as error:
+            log.warning("Page image reading failed for page %s; keeping OCR text: %s", page_number, error)
+            continue
+        lines = [line.strip() for line in (reading or "").splitlines() if line.strip()]
+        if not lines:
+            continue
+        blocks[first:end] = [
+            DocumentBlock(
+                source_name=source_name,
+                source_path=source_path,
+                block_type="paragraph",
+                text=line,
+                section=section,
+                page_number=page_number,
+                extraction_method="ocr",
+            )
+            for line in lines
+        ]
 
     if not blocks:
         raise DocumentProcessingError(f"PDF '{source_name}' contains no extractable text or tables.")
@@ -334,6 +379,11 @@ def _is_numbered_heading(line):
     return bool(re.match(r"^\s*\d+(?:\.\d+)*[.)]?\s+\D", line))
 
 
+def _text_quality(text):
+    """Higher is better: many words, few stray symbols."""
+    return len(text.split()) * (1.0 - min(1.0, noise_score(text) * 5))
+
+
 def _ocr_page(content, page_number):
     """Use local PyMuPDF and Tesseract when a PDF page has no selectable text."""
     try:
@@ -346,8 +396,17 @@ def _ocr_page(content, page_number):
         ) from error
     try:
         pdf = fitz.open(stream=content, filetype="pdf")
-        pixmap = pdf[page_number - 1].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
-        image = Image.open(BytesIO(pixmap.tobytes("png")))
-        return pytesseract.image_to_string(image).strip()
+        page = pdf[page_number - 1]
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+        raw_text = pytesseract.image_to_string(Image.open(BytesIO(pixmap.tobytes("png")))).strip()
+        if not poor_text(raw_text):
+            return raw_text
+        # Poor first read: retry at 300 DPI with cleaning (deskew, denoise,
+        # threshold) and keep whichever reading looks more like real text.
+        scale = render_scale()
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+        cleaned = clean_for_ocr(Image.open(BytesIO(pixmap.tobytes("png"))))
+        cleaned_text = pytesseract.image_to_string(cleaned).strip()
+        return max((raw_text, cleaned_text), key=_text_quality)
     except Exception as error:
         raise OcrUnavailableError(f"OCR failed on PDF page {page_number}: {error}") from error

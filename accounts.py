@@ -8,8 +8,8 @@ How it works
     email + password + current code.
   * The first admin is created from the sign-in screen while no account exists yet.
 
-Passwords are stored as scrypt hashes, invite links as SHA-256 hashes. Sessions live in memory (restarting
-the server signs everyone out). Set WELL_AUTH=off to turn the whole thing off (single-user local use).
+Passwords are stored as scrypt hashes, invite links as SHA-256 hashes. Sessions are kept in memory and saved to
+sessions.json (hashed tokens only), so a restart does not sign people out until the 12 hours end. Set WELL_AUTH=off to turn the whole thing off (single-user local use).
 Nothing here needs a network service except the optional SMTP server for invite emails.
 """
 
@@ -40,7 +40,8 @@ LOCK_SECONDS = 300
 ROLES = ("admin", "user")
 
 _lock = threading.RLock()
-_sessions = {}   # sha256(token) -> {"email", "expires"}
+_sessions = {}   # sha256(token) -> {"email", "expires"}; also kept in sessions.json so a restart does not sign people out
+_sessions_loaded_from = None
 _failures = {}   # attempted email -> [count, locked_until]
 
 
@@ -73,6 +74,46 @@ def _save(users):
     except OSError:
         pass
     os.replace(temp, path)
+
+
+def _sessions_path():
+    return _path().with_name("sessions.json")  # beside accounts.json
+
+
+def _restore_sessions():
+    """Load saved sessions once per data folder (only hashes of tokens are stored, never the tokens)."""
+    global _sessions_loaded_from
+    path = _sessions_path()
+    if _sessions_loaded_from == path:
+        return
+    _sessions_loaded_from = path
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    now = time.time()
+    if isinstance(saved, dict):
+        for key, item in saved.items():
+            if isinstance(item, dict) and item.get("expires", 0) > now and item.get("email"):
+                _sessions.setdefault(key, {"email": item["email"], "expires": item["expires"]})
+
+
+def _persist_sessions():
+    now = time.time()
+    for key in [k for k, v in _sessions.items() if v["expires"] < now]:
+        _sessions.pop(key, None)
+    path = _sessions_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(_sessions), encoding="utf-8")
+        try:
+            os.chmod(temp, 0o600)
+        except OSError:
+            pass
+        os.replace(temp, path)
+    except OSError:
+        pass  # sessions then last until the next restart, as before
 
 
 def _norm(email):
@@ -211,13 +252,18 @@ def accept_invite(token, password, code):
 
 def _new_session(email):
     token = secrets.token_urlsafe(32)
-    _sessions[_hash(token)] = {"email": email, "expires": time.time() + SESSION_HOURS * 3600}
+    with _lock:
+        _restore_sessions()
+        _sessions[_hash(token)] = {"email": email, "expires": time.time() + SESSION_HOURS * 3600}
+        _persist_sessions()
     return token
 
 
 def _drop_sessions(email):
+    _restore_sessions()
     for key in [k for k, v in _sessions.items() if v["email"] == email]:
         _sessions.pop(key, None)
+    _persist_sessions()
 
 
 def login(email, password, code):
@@ -294,7 +340,10 @@ def check_code(pending_token, code):
 
 
 def logout(token):
-    _sessions.pop(_hash(token or ""), None)
+    with _lock:
+        _restore_sessions()
+        _sessions.pop(_hash(token or ""), None)
+        _persist_sessions()
 
 
 def user_for_session(token):
@@ -302,9 +351,12 @@ def user_for_session(token):
     if not token:
         return None
     with _lock:
+        _restore_sessions()
         session = _sessions.get(_hash(token))
         if not session or session["expires"] < time.time():
-            _sessions.pop(_hash(token), None)
+            if session:
+                _sessions.pop(_hash(token), None)
+                _persist_sessions()
             return None
         user = _load().get(session["email"])
         if not user or user.get("disabled"):

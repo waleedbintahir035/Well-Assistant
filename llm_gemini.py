@@ -240,6 +240,22 @@ def call(messages, tools=None, json_mode=False, json_schema=None, max_tokens=Non
         return parse_response(json.loads(response.read()))
 
 
+def read_image(prompt, image_bytes, mime_type="image/jpeg", max_tokens=2000):
+    """Ask Gemini a question about one image (a scanned page); returns plain text."""
+    import base64
+
+    def make_body(**options):
+        return {
+            "contents": [{"role": "user", "parts": [
+                {"text": prompt},
+                {"inlineData": {"mimeType": mime_type, "data": base64.b64encode(image_bytes).decode()}},
+            ]}],
+            "generationConfig": {"temperature": 0, "maxOutputTokens": max_tokens},
+        }
+    with _post("generateContent", make_body) as response:
+        return parse_response(json.loads(response.read()))["message"]["content"].strip()
+
+
 def call_streaming(messages, on_token, max_tokens=None):
     """Streaming plain-text completion; on_token gets each new piece of text."""
     def make_body(**options):

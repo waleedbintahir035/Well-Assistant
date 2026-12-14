@@ -188,6 +188,25 @@ class AccountTests(unittest.TestCase):
         self.assertIn("http://x/?invite=t", sent[0].get_body(("plain",)).get_content())
 
 
+class SessionRestartTests(unittest.TestCase):
+    def test_session_survives_a_restart_but_not_logout(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        with mock.patch.object(accounts, "_path", lambda: Path(folder.name) / "accounts.json"):
+            users = {"a@b.co": {"email": "a@b.co", "role": "admin", "confirmed": True}}
+            with mock.patch.object(accounts, "_load", lambda: users):
+                accounts._sessions.clear()
+                token = accounts._new_session("a@b.co")
+                self.assertNotIn(token, (Path(folder.name) / "sessions.json").read_text())  # hashes only
+                accounts._sessions.clear()                      # the server restarts
+                accounts._sessions_loaded_from = None
+                self.assertEqual(accounts.user_for_session(token)["email"], "a@b.co")
+                accounts.logout(token)
+                accounts._sessions.clear()
+                accounts._sessions_loaded_from = None
+                self.assertIsNone(accounts.user_for_session(token))
+
+
 if __name__ == "__main__":
     unittest.main()
 

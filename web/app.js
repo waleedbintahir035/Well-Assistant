@@ -184,11 +184,33 @@ const DOC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7h11v1
 const CHAT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z" /></svg>';
 const DELETE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>';
 
-// The report awaiting confirmation in the delete modal.
+// The report (or well log) awaiting confirmation in the delete modal.
 let pendingDeleteName = null;
+let pendingDeleteIsLog = false;
 
-function openDeleteModal(filename) {
+// The landing screen shows either the indexed reports or the uploaded LAS well logs.
+let filesTab = sessionStorage.getItem("filesTab") === "logs" ? "logs" : "files";
+const CHART_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 16V9m4 7V6m4 10v-5" /></svg>';
+
+function setFilesTab(tab) {
+  filesTab = tab === "logs" ? "logs" : "files";
+  sessionStorage.setItem("filesTab", filesTab);
+  document.querySelectorAll(".view-toggle [data-tab]").forEach((button) => {
+    button.setAttribute("aria-selected", String(button.dataset.tab === filesTab));
+    button.parentElement.dataset.active = filesTab;
+  });
+  document.querySelector("#files-title").textContent = filesTab === "logs" ? "Your well logs" : "Your well reports";
+  document.querySelector("#files-subtitle").textContent = filesTab === "logs"
+    ? "Chart a LAS log, or chat about just that log. Upload a .las file with Upload document."
+    : "Select a report to chat about just that report, or upload a new one.";
+  renderFilesGrid();
+}
+
+function openDeleteModal(filename, isLog = false) {
   pendingDeleteName = filename;
+  pendingDeleteIsLog = isLog;
+  document.querySelector("#delete-modal-title").textContent = isLog ? "Delete log?" : "Delete report?";
+  document.querySelector("#delete-modal-tail").textContent = isLog ? "its saved data" : "its indexed data";
   deleteModalName.textContent = filename;
   deleteStatus.textContent = "";
   deleteModal.hidden = false;
@@ -212,8 +234,64 @@ function forgetDocument(filename) {
   }
 }
 
+async function renderLogsGrid() {
+  const response = await fetch("/api/logs");
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.detail || "Could not load the well logs.");
+  filesGrid.replaceChildren();
+  if (!result.logs.length) {
+    const empty = document.createElement("div");
+    empty.className = "files-empty";
+    empty.textContent = "No well logs yet. Upload a .las file to get started.";
+    filesGrid.append(empty);
+    return;
+  }
+  result.logs.forEach((log) => {
+    const card = document.createElement("div");
+    card.className = "file-card";
+    const icon = document.createElement("span");
+    icon.className = "file-card-icon";
+    icon.innerHTML = CHART_ICON;
+    const info = document.createElement("div");
+    info.className = "file-card-info";
+    const name = document.createElement("div");
+    name.className = "file-card-name";
+    name.textContent = log.name;
+    const status = document.createElement("div");
+    status.className = "file-card-status";
+    status.textContent = `${log.well || "Unnamed well"} · ${Math.round(log.start).toLocaleString()}-${Math.round(log.stop).toLocaleString()} ${log.depth_unit} · ${log.curves.join(", ")}`;
+    info.append(name, status);
+    const chartButton = document.createElement("button");
+    chartButton.type = "button";
+    chartButton.className = "file-card-chat";
+    chartButton.innerHTML = `${CHART_ICON}<span>Chart</span>`;
+    chartButton.addEventListener("click", () => window.openWellLog && window.openWellLog(log.name));
+    const chatButton = document.createElement("button");
+    chatButton.type = "button";
+    chatButton.className = "file-card-chat";
+    chatButton.innerHTML = `${CHAT_ICON}<span>Chat</span>`;
+    chatButton.addEventListener("click", () => selectDocument(log.name));
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "file-card-delete";
+    deleteButton.title = "Delete log";
+    deleteButton.setAttribute("aria-label", `Delete ${log.name}`);
+    deleteButton.innerHTML = DELETE_ICON;
+    deleteButton.addEventListener("click", () => openDeleteModal(log.name, true));
+    const actions = document.createElement("div");
+    actions.className = "file-card-actions";
+    actions.append(chartButton, chatButton, deleteButton);
+    card.append(icon, info, actions);
+    filesGrid.append(card);
+  });
+}
+
 async function renderFilesGrid() {
   try {
+    if (filesTab === "logs") {
+      await renderLogsGrid();
+      return;
+    }
     const documents = await fetchDocuments();
     filesGrid.replaceChildren();
     if (!documents.length) {
@@ -314,7 +392,34 @@ function selectDocument(filename) {
   showView("chat");
   updateSendButton();
   promptInput.focus();
-  loadStarterQuestions(filename);
+  if (/\.las$/i.test(filename)) loadLogStarters(filename);
+  else loadStarterQuestions(filename);
+}
+
+// Example questions for a well log, built from its own curves and depth range.
+function loadLogStarters(filename) {
+  const log = (window.wellLogs ? window.wellLogs() : []).find((item) => item.name === filename);
+  if (!log) return;
+  const mid = Math.round((log.start + log.stop) / 2);
+  const first = log.curves[0] || "the first curve";
+  const second = log.curves[1] || first;
+  const questions = [
+    "What curves are in this log?",
+    `What is ${first} at ${mid.toLocaleString()} ${log.depth_unit}?`,
+    `Where is ${second} highest?`,
+    "Any data quality problems in this log?",
+  ];
+  const container = document.querySelector("#suggestions");
+  container.replaceChildren();
+  questions.forEach((question) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "suggestion";
+    button.innerHTML = `<span class="suggestion-icon" aria-hidden="true">${SUGGESTION_ICON}</span><span class="suggestion-text"></span><span class="suggestion-arrow" aria-hidden="true">${SUGGESTION_ARROW}</span>`;
+    button.querySelector(".suggestion-text").textContent = question;
+    button.addEventListener("click", () => sendMessage(question));
+    container.append(button);
+  });
 }
 
 function goToFiles() {
@@ -1316,9 +1421,11 @@ confirmDeleteButton.addEventListener("click", async () => {
   confirmDeleteButton.disabled = true;
   deleteStatus.textContent = "Deleting…";
   try {
-    const response = await fetch(`/api/documents/${encodeURIComponent(filename)}`, { method: "DELETE" });
+    const url = pendingDeleteIsLog ? `/api/logs/${encodeURIComponent(filename)}` : `/api/documents/${encodeURIComponent(filename)}`;
+    const response = await fetch(url, { method: "DELETE" });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.detail || "The report could not be deleted.");
+    if (!response.ok) throw new Error(result.detail || "It could not be deleted.");
+    if (pendingDeleteIsLog && window.refreshWellLogs) window.refreshWellLogs();
     forgetDocument(filename);
     pendingDeleteName = null;
     deleteModal.hidden = true;
@@ -1332,17 +1439,37 @@ confirmDeleteButton.addEventListener("click", async () => {
 
 documentInput.addEventListener("change", () => {
   const file = documentInput.files[0];
-  filePickerLabel.textContent = file ? file.name : "Choose a PDF or DOCX";
+  filePickerLabel.textContent = file ? file.name : "Choose a PDF, DOCX or LAS log";
 });
 
 uploadButton.addEventListener("click", async () => {
   const file = documentInput.files[0];
   if (!file) {
-    uploadStatus.textContent = "Choose a PDF or DOCX report first.";
+    uploadStatus.textContent = "Choose a PDF, DOCX or LAS file first.";
     return;
   }
   const body = new FormData();
   body.append("file", file);
+  if (/\.las$/i.test(file.name)) {
+    // A LAS well log is saved as a log (no indexing); ask about it in the chat or chart it from the Logs button.
+    uploadButton.disabled = true;
+    uploadStatus.textContent = "Saving the well log…";
+    try {
+      const response = await fetch("/api/logs", { method: "POST", body });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || "The log could not be saved.");
+      uploadStatus.textContent = `${result.name}: saved (${result.well || "unnamed well"}, ${Math.round(result.start).toLocaleString()}-${Math.round(result.stop).toLocaleString()} ${result.depth_unit}). Ask about it in the chat, or open the Logs button to chart it.`;
+      documentInput.value = "";
+      filePickerLabel.textContent = "Choose a PDF, DOCX or LAS log";
+      if (window.refreshWellLogs) window.refreshWellLogs();
+      setFilesTab("logs");
+    } catch (error) {
+      uploadStatus.textContent = error.message;
+    } finally {
+      uploadButton.disabled = false;
+    }
+    return;
+  }
   uploadButton.disabled = true;
   uploadInProgress = true;
   closeUploadButton.disabled = true;
@@ -1369,7 +1496,7 @@ uploadButton.addEventListener("click", async () => {
     if (job.status === "failed") throw new Error(`${job.stage}: ${job.error || job.detail}`);
     uploadStatus.textContent = `${result.source_document}: indexed (${job.detail || "complete"}).`;
     documentInput.value = "";
-    filePickerLabel.textContent = "Choose a PDF or DOCX";
+    filePickerLabel.textContent = "Choose a PDF, DOCX or LAS log";
     await renderFilesGrid();
     uploadInProgress = false;
     uploadProgress.hidden = true;
@@ -1668,9 +1795,47 @@ if (selectedDocument) {
   loadStarterQuestions(selectedDocument);
 } else {
   showView("files");
-  renderFilesGrid();
+  setFilesTab(filesTab);
 }
+document.querySelectorAll(".view-toggle [data-tab]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (button.dataset.tab === "drilling") openDrillingChat();
+    else setFilesTab(button.dataset.tab);
+  });
+});
 
+// Drilling engineer mode: a chat with no report. Calculations use only the numbers typed in the question.
+const DRILLING_SOURCE = "Drilling engineer";
+function openDrillingChat() {
+  selectedDocument = DRILLING_SOURCE;
+  sessionStorage.setItem("selectedDocument", DRILLING_SOURCE);
+  chatDocNameText.textContent = "Drilling engineer mode (no report)";
+  chatDocNameText.closest(".chat-doc-pill").title = "Calculators only; no report is used";
+  loadChatFor(DRILLING_SOURCE);
+  messagesElement.replaceChildren();
+  renderHistory();
+  restoreFromServer(DRILLING_SOURCE);
+  showReferencesPlaceholder("Calculators show their formula, inputs and working in the answer.");
+  showView("chat");
+  updateSendButton();
+  promptInput.focus();
+  const container = document.querySelector("#suggestions");
+  container.replaceChildren();
+  // The suggestions are the equations set up in Settings (built-in and admin-added), each with an example.
+  fetch("/api/equations").then((r) => (r.ok ? r.json() : { equations: [] })).then(({ equations }) => {
+    if (selectedDocument !== DRILLING_SOURCE) return;
+    equations.forEach((eq) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "suggestion";
+      button.innerHTML = `<span class="suggestion-icon" aria-hidden="true">${SUGGESTION_ICON}</span><span class="suggestion-text"></span><span class="suggestion-arrow" aria-hidden="true">${SUGGESTION_ARROW}</span>`;
+      button.querySelector(".suggestion-text").textContent = eq.example;
+      button.title = `${eq.name}: ${eq.formula}`;
+      button.addEventListener("click", () => sendMessage(eq.example));
+      container.append(button);
+    });
+  }).catch(() => {});
+}
 
 // --- Connected tools panel ---------------------------------------------------
 // Shows each MCP server the app uses and the tools it offers. Checking only lists

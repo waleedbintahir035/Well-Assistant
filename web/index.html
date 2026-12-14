@@ -7,7 +7,7 @@
     <title>LMKR — Well Assistant</title>
     <link rel="icon" type="image/png" href="/assets/lmkr-logo.png" />
     <script>try{var t=localStorage.getItem("theme");if(t==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}</script>
-    <link rel="stylesheet" href="/styles.css?v=50" />
+    <link rel="stylesheet" href="/styles.css?v=57" />
   </head>
   <body>
     <canvas id="starfield" aria-hidden="true"></canvas>
@@ -32,9 +32,15 @@
         </button>
       </header>
       <div class="files-body">
+        <div class="view-toggle" data-active="files" role="tablist" aria-label="Show reports or well logs">
+          <span class="view-thumb" aria-hidden="true"></span>
+          <button type="button" role="tab" id="tab-files" data-tab="files" aria-selected="true">Files</button>
+          <button type="button" role="tab" id="tab-logs" data-tab="logs" aria-selected="false">Logs</button>
+          <button type="button" role="tab" id="tab-drilling" data-tab="drilling" aria-selected="false">Drilling engineer</button>
+        </div>
         <div class="files-intro">
-          <h1>Your well reports</h1>
-          <p>Select a report to chat about just that report, or upload a new one.</p>
+          <h1 id="files-title">Your well reports</h1>
+          <p id="files-subtitle">Select a report to chat about just that report, or upload a new one.</p>
           <button type="button" class="primary-button" id="open-upload">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             Upload document
@@ -74,7 +80,7 @@
           </button>
         </div>
         <p class="delete-modal-copy">
-          This permanently deletes <strong id="delete-modal-name"></strong> and its indexed data. This cannot be undone.
+          This permanently deletes <strong id="delete-modal-name"></strong> and <span id="delete-modal-tail">its indexed data</span>. This cannot be undone.
         </p>
         <div class="delete-modal-actions">
           <button type="button" class="secondary-button" id="cancel-delete">Cancel</button>
@@ -95,9 +101,9 @@
         </div>
         <label class="file-picker" for="document-file">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" /></svg>
-          <span id="file-picker-label">Choose a PDF or DOCX</span>
+          <span id="file-picker-label">Choose a PDF, DOCX or LAS log</span>
         </label>
-        <input id="document-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
+        <input id="document-file" type="file" accept=".pdf,.docx,.las,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden />
         <button type="button" class="primary-button upload-button" id="upload-document">Save and index</button>
         <progress id="upload-progress" max="100" value="0" hidden aria-label="Report indexing progress"></progress>
         <p id="upload-status" role="status" aria-live="polite"></p>
@@ -321,10 +327,12 @@
     </div>
     <script src="/vendor/pdf.min.js"></script>
     <script src="/starfield.js?v=38" defer></script>
-    <script src="/app.js?v=44" defer></script>
+    <script src="/app.js?v=52" defer></script>
     <script src="/auth.js?v=5" defer></script>
-    <script src="/schematic.js?v=3" defer></script>
+    <script src="/schematic.js?v=5" defer></script>
+    <script src="/logs.js?v=3" defer></script>
     <script src="/rules.js?v=1" defer></script>
+    <script src="/equations.js?v=3" defer></script>
     <script src="/settings-skin.js?v=1" defer></script>
   </body>
 </html>

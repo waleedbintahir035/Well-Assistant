@@ -290,8 +290,12 @@
 
   const button = makeEl("button", "icon-button schematic-button", "Schematic");
   button.type = "button";
-  button.title = "Draw this report's well schematic";
-  button.addEventListener("click", () => { if (selectedDocument) open(selectedDocument); });
+  button.title = "Draw this report's well schematic (or a log's chart)";
+  button.addEventListener("click", () => {
+    if (!selectedDocument) return;
+    if (/\.las$/i.test(selectedDocument) && window.openWellLog) window.openWellLog(selectedDocument);
+    else open(selectedDocument);
+  });
   const clear = document.querySelector("#clear-chat");
   clear.before(button);
   window.openWellSchematic = open;
@@ -301,12 +305,28 @@
   window.renderAnswerBody = function (body, text) {
     realRender(body, text);
     if (selectedDocument && matcher(text).any) {
-      const show = makeEl("button", "secondary-button schematic-ask", "Show on schematic");
-      show.type = "button";
-      show.addEventListener("click", () => open(selectedDocument, text));
-      body.append(document.createElement("br"), show);
+      const filename = selectedDocument;
+      // Only offer the button when this report has something to draw (Talisman has no casing/plug tables).
+      hasSchematic(filename).then((drawable) => {
+        if (!drawable || !body.isConnected) return;
+        const show = makeEl("button", "secondary-button schematic-ask", "Show on schematic");
+        show.type = "button";
+        show.addEventListener("click", () => open(filename, text));
+        body.append(document.createElement("br"), show);
+      });
     }
   };
+
+  const drawableByReport = new Map();
+  function hasSchematic(filename) {
+    if (!drawableByReport.has(filename)) {
+      drawableByReport.set(filename, fetch(`/api/documents/${encodeURIComponent(filename)}/schematic`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => Boolean(data && !data.empty))
+        .catch(() => false));
+    }
+    return drawableByReport.get(filename);
+  }
 
   // "show me the well", "draw the schematic" and similar open the picture instead of going to the model.
   const ASKS_FOR_SCHEMATIC = /^\s*(?:(?:please\s+)?(?:show|draw|display|open|see|give|build)\b.*\b(?:well|wellbore|schematic|diagram)\b.*|(?:well\s+)?schematic\s*\??)\s*$/i;

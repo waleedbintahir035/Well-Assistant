@@ -306,6 +306,14 @@ def run_agent(messages, call_ollama, mode="llm", source_document=None, hosted=Fa
             answer_kind = "smart_matches" if _has_any_match(results) else "no_evidence"
             check = {"passed": True, "missing": []}
         else:
+            if hosted:
+                # Scanned pages hold handwriting OCR cannot read; let a vision
+                # model transcribe the best-matching ones (cached, never fatal).
+                try:
+                    from rag.page_vision import add_page_readings
+                    add_page_readings(results, user_request)
+                except Exception:
+                    log.exception("Page image reading failed; continuing with OCR text")
             final_response = call_ollama([
                 {"role": "system", "content": FINAL_PROMPT},
                 *messages,
