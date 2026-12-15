@@ -70,7 +70,7 @@
     const y = (depth) => PAD.t + (depth / maxDepth) * (H - PAD.t - PAD.b);
     const steps = data.steps;
     const pins = steps.filter((s) => s.event);
-    let minute = 0, playing = false, speed = 1, pauseAtEvents = true, frame = 0, last = 0;
+    let minute = 0, playing = false, speed = 1, pauseAtEvents = false, frame = 0, last = 0;
 
     const layout = makeEl("div", "replay-layout");
     const left = makeEl("div", "replay-left");
@@ -140,7 +140,7 @@
     SPEEDS.forEach(([label, value]) => speedSelect.append(new Option(label, value)));
     speedSelect.setAttribute("aria-label", "Playback speed");
     const stopLabel = makeEl("label", "replay-check");
-    const stopBox = makeEl("input"); stopBox.type = "checkbox"; stopBox.checked = true;
+    const stopBox = makeEl("input"); stopBox.type = "checkbox"; stopBox.checked = false;
     stopLabel.append(stopBox, document.createTextNode(" Pause at events"));
     controls.append(playButton, slider, speedSelect, stopLabel);
 
