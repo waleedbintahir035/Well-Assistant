@@ -8,7 +8,7 @@
     "Weather": "#6aa9ff", "Losses": "#ff7a66", "Stuck or tight": "#f0b429",
     "Equipment": "#b48cff", "Decision": "#3ecf8e", "Well control": "#ff9f4a",
   };
-  const SPEEDS = [["1 day/s", 1], ["3 days/s", 3], ["8 days/s", 8]];
+  const SPEEDS = [["0.5x", 0.5], ["1x", 1], ["2x", 2], ["4x", 4], ["8x", 8]];
   const overlay = makeEl("div", "modal-overlay replay-overlay");
   overlay.hidden = true;
   document.body.append(overlay);
@@ -235,7 +235,7 @@
       const dt = Math.max(0, Math.min(time - last, 100));
       last = time;
       const before = minute;
-      minute = Math.min(total, minute + dt / 1000 * speed * 1440);
+      minute = Math.min(total, minute + dt / 1000 * speed * 720);
       if (pauseAtEvents) {
         const hit = pins.find((s) => s.start_min > before && s.start_min <= minute && s.start_min - lastStop >= 360);
         if (hit) { minute = hit.start_min; lastStop = minute; playing = false; }
