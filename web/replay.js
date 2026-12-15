@@ -229,7 +229,7 @@
       return box;
     }
     function set(value) { minute = value; render(); }
-    function pause() { playing = false; cancelAnimationFrame(frame); playButton.textContent = minute >= total ? "Replay" : "Play"; }
+    function pause() { playing = false; cancelAnimationFrame(frame); playButton.textContent = minute >= total ? "Replay" : minute > 0 ? "Resume" : "Play"; }
     function tick(time) {
       if (!playing) return;
       const dt = Math.min(time - last, 100);
