@@ -389,7 +389,7 @@ function selectDocument(filename) {
   showReferencesPlaceholder(
     searchMode === "smart"
       ? "Ask a question to see its cited pages here."
-      : "Reference pages are only shown for Smart Search answers."
+      : "No reference pages for this answer."
   );
   showView("chat");
   updateSendButton();
@@ -487,7 +487,7 @@ function renderReferences(answerText) {
   // guaranteed quote — showing it as a verifiable reference would overstate
   // what it actually is.
   if (searchMode !== "smart") {
-    showReferencesPlaceholder("Reference pages are only shown for Smart Search answers.");
+    showReferencesPlaceholder("No reference pages for this answer.");
     return;
   }
   const citations = extractCitations(answerText);
@@ -547,7 +547,7 @@ function setSearchMode(mode) {
   showReferencesPlaceholder(
     mode === "smart"
       ? "Ask a question to see its cited pages here."
-      : "Reference pages are only shown for Smart Search answers."
+      : "No reference pages for this answer."
   );
 }
 
@@ -1378,7 +1378,7 @@ function newChat() {
   showReferencesPlaceholder(
     searchMode === "smart"
       ? "Ask a question to see its cited pages here."
-      : "Reference pages are only shown for Smart Search answers."
+      : "No reference pages for this answer."
   );
 }
 
