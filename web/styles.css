@@ -778,3 +778,4 @@ body.role-user [data-settings-tab="admin"], body.role-user .schematic-ask-admin 
 .graph-svg{width:100%;height:auto;max-height:60vh}.graph-box rect{fill:rgba(255,255,255,.04);stroke:rgba(255,255,255,.25)}.graph-box text{fill:#bbb;font-size:12px}.graph-box.hot rect{fill:rgba(62,207,142,.2);stroke:#3ecf8e}.graph-box.hot text{fill:#fff;font-weight:600}.graph-box.term rect{stroke-dasharray:3 3}
 .graph-edge{fill:none;stroke:rgba(255,255,255,.28);stroke-width:1.4}.graph-edge.cond{stroke-dasharray:5 4}.graph-edge.hot{stroke:#3ecf8e;stroke-width:2.6;stroke-dasharray:none}.graph-notes{margin-top:6px}
 .log-zoom .tool-note{font-size:12px;color:var(--muted)}
+.log-zoom{flex-wrap:wrap}.log-bar-gap{width:12px}

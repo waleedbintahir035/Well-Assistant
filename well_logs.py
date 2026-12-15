@@ -206,6 +206,22 @@ def chart_data(name, max_points=1200):
     }
 
 
+def csv_text(name, top=None, base=None):
+    """Every sample of the log as CSV (not the thinned chart data), optionally only between two depths."""
+    import csv
+    import io
+    data = load(name)
+    low, high = (None, None) if top is None or base is None else (min(top, base), max(top, base))
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow([f"{c['mnemonic']} ({c['unit']})" if c.get("unit") else c["mnemonic"] for c in data["curves"]])
+    for row in data["rows"]:
+        if low is not None and not (low <= row[0] <= high):
+            continue
+        writer.writerow(["" if value is None else value for value in row])
+    return out.getvalue()
+
+
 # ---------- questions answered in code ----------
 
 _FAMILIES = {

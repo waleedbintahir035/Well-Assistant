@@ -17,6 +17,75 @@
   const number = (value) => (value === null || value === undefined ? "-" : Math.abs(value) >= 1000 ? Math.round(value).toLocaleString() : String(Math.round(value * 100) / 100));
   let knownLogs = [];
 
+
+  // ---- Export: PNG and SVG of the chart as currently shown, CSV of the samples ----
+  const FILE_SAFE = (text) => String(text).replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "") || "well_log";
+  function download(blob, filename) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+  }
+  // A standalone copy of the chart: styles written onto the shapes, white page, title above the tracks.
+  function exportableSvg(svg, title, subtitle) {
+    const copy = svg.cloneNode(true);
+    copy.querySelectorAll(".log-cursor").forEach((el) => el.remove());
+    const styles = {
+      "log-track": { fill: "none", stroke: "#b5b5b5" },
+      "log-grid": { stroke: "#d8d8d8", "stroke-width": "0.5" },
+      "log-band": { fill: "#f0b429", "fill-opacity": "0.28" },
+      "sc-tick": { fill: "#555555", "font-size": "12" },
+      "sc-label": { "font-size": "12", "font-weight": "600" },
+    };
+    copy.querySelectorAll("*").forEach((el) => {
+      (el.getAttribute("class") || "").split(/\s+/).forEach((name) => {
+        Object.entries(styles[name] || {}).forEach(([key, value]) => { if (!el.hasAttribute(key)) el.setAttribute(key, value); });
+      });
+      if (el.classList.contains("sc-label") && !el.hasAttribute("fill")) el.setAttribute("fill", "#222222");
+      el.removeAttribute("class");
+    });
+    const box = svg.viewBox.baseVal, shift = 46;
+    const body = document.createElementNS(NS, "g");
+    body.setAttribute("transform", `translate(0 ${shift})`);
+    while (copy.firstChild) body.append(copy.firstChild);
+    const page = document.createElementNS(NS, "rect");
+    page.setAttribute("width", box.width); page.setAttribute("height", box.height + shift); page.setAttribute("fill", "#ffffff");
+    const head = document.createElementNS(NS, "text");
+    head.setAttribute("x", 8); head.setAttribute("y", 20); head.setAttribute("font-size", "16"); head.setAttribute("font-weight", "600"); head.setAttribute("fill", "#111111");
+    head.textContent = title;
+    const sub = document.createElementNS(NS, "text");
+    sub.setAttribute("x", 8); sub.setAttribute("y", 38); sub.setAttribute("font-size", "12"); sub.setAttribute("fill", "#555555");
+    sub.textContent = subtitle;
+    copy.append(page, head, sub, body);
+    copy.setAttribute("xmlns", NS);
+    copy.setAttribute("viewBox", `0 0 ${box.width} ${box.height + shift}`);
+    copy.setAttribute("width", box.width); copy.setAttribute("height", box.height + shift);
+    copy.setAttribute("font-family", "Arial, Helvetica, sans-serif");
+    copy.removeAttribute("role"); copy.removeAttribute("style"); copy.removeAttribute("class");
+    return copy;
+  }
+  const svgText = (svg) => `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
+  function exportSvg(svg, title, subtitle, filename) {
+    download(new Blob([svgText(exportableSvg(svg, title, subtitle))], { type: "image/svg+xml" }), `${filename}.svg`);
+  }
+  function exportPng(svg, title, subtitle, filename) {
+    const copy = exportableSvg(svg, title, subtitle);
+    const width = Number(copy.getAttribute("width")), height = Number(copy.getAttribute("height")), scale = 2;
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width * scale; canvas.height = height * scale;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#ffffff"; context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => blob && download(blob, `${filename}.png`), "image/png");
+    };
+    image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText(copy));
+  }
+
   function close() { overlay.hidden = true; overlay.replaceChildren(); }
   overlay.addEventListener("click", (event) => { if (event.target === overlay) close(); });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !overlay.hidden) close(); });
@@ -158,7 +227,20 @@
         const b = makeEl("button", "secondary-button", text); b.type = "button"; b.title = label; b.setAttribute("aria-label", label);
         b.addEventListener("click", act); bar.append(b);
       });
-      bar.append(makeEl("span", "tool-note", "Scroll over the chart to zoom, drag to move."));
+      const stem = () => FILE_SAFE(`${info.well || name}_${Math.round(view.v0)}-${Math.round(view.v1)}${info.depth_unit}`);
+      const subtitle = () => `${name} - depth ${number(view.v0)} to ${number(view.v1)} ${info.depth_unit}` + (highlight ? ` - highlighted ${number(Math.min(highlight.top, highlight.base))} to ${number(Math.max(highlight.top, highlight.base))}` : "");
+      const spacer = makeEl("span", "log-bar-gap"); bar.append(spacer);
+      [["PNG", "Save the chart as an image", () => exportPng(holder.querySelector("svg"), `Well log - ${info.well || name}`, subtitle(), stem())],
+       ["SVG", "Save the chart as a vector file", () => exportSvg(holder.querySelector("svg"), `Well log - ${info.well || name}`, subtitle(), stem())],
+       ["CSV", "Save the curve values as a spreadsheet file (the depth range on screen)", () => {
+         const zoomed = view.v0 > full.lo || view.v1 < full.hi;
+         const url = `/api/logs/${encodeURIComponent(name)}/csv` + (zoomed ? `?top=${view.v0}&base=${view.v1}` : "");
+         const link = document.createElement("a"); link.href = url; link.download = ""; document.body.append(link); link.click(); link.remove();
+       }]].forEach(([text, title, act]) => {
+        const b = makeEl("button", "secondary-button", text); b.type = "button"; b.title = title; b.setAttribute("aria-label", title);
+        b.addEventListener("click", act); bar.append(b);
+      });
+      bar.append(makeEl("span", "tool-note", "Scroll over the chart to zoom, drag to move. Exports use the range on screen."));
       const depthAt = (event) => {
         const svg = holder.querySelector("svg"), box = svg.getBoundingClientRect();
         const vb = svg.viewBox.baseVal, py = (event.clientY - box.top) * (vb.height / box.height);

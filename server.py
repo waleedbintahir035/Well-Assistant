@@ -718,6 +718,20 @@ def well_log_chart(name: str):
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
+@app.get("/api/logs/{name}/csv")
+def well_log_csv(name: str, top: float | None = None, base: float | None = None):
+    """The log's curve values as a CSV download, all samples, optionally between two depths."""
+    try:
+        text = well_logs.csv_text(name, top, base)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Unknown log.")
+    except well_logs.LasError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    stem = Path(name).stem or "well_log"
+    return Response(text, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{stem}.csv"'})
+
+
 @app.delete("/api/logs/{name}")
 def delete_well_log(name: str, http: Request):
     auth_routes._admin(http)

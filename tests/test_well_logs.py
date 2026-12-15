@@ -109,5 +109,31 @@ class WellLogTests(unittest.TestCase):
         self.assertIn("SP = 66.7 MV", chat.json()["message"])
 
 
+class WellLogCsvTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = well_logs.LOGS_DIR
+        well_logs.LOGS_DIR = Path(self.tmp.name)
+        well_logs.save_las("fx.las", FIXTURE.read_bytes())
+
+    def tearDown(self):
+        well_logs.LOGS_DIR = self.old
+        self.tmp.cleanup()
+
+    def test_csv_has_header_and_every_sample(self):
+        lines = well_logs.csv_text("fx.las").strip().splitlines()
+        self.assertGreater(len(lines), 100)
+        self.assertEqual(lines[0].split(",")[0].split(" ")[0], well_logs.load("fx.las")["curves"][0]["mnemonic"])
+        self.assertEqual(len(lines) - 1, len(well_logs.load("fx.las")["rows"]))
+
+    def test_csv_depth_window(self):
+        rows = well_logs.load("fx.las")["rows"]
+        low, high = rows[10][0], rows[20][0]
+        lines = well_logs.csv_text("fx.las", low, high).strip().splitlines()
+        depths = [float(line.split(",")[0]) for line in lines[1:]]
+        self.assertTrue(depths and all(low <= d <= high for d in depths))
+
+
 if __name__ == "__main__":
     unittest.main()
