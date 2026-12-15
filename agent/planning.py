@@ -612,6 +612,9 @@ def _match_indexed_document(user_request):
 
 def _requested_weather_cities(user_request, conditional=None):
     'Find distinct city names explicitly mentioned for weather requests.'
+    # "at TD" or "in Zone A" only name a place when the question is actually about the weather.
+    if not conditional and not WEATHER_TERMS_PATTERN.search(user_request):
+        return []
     candidates = []
     if conditional and conditional.group("city"):
         candidates.append(conditional.group("city"))
