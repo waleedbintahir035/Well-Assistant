@@ -779,3 +779,50 @@ body.role-user [data-settings-tab="admin"], body.role-user .schematic-ask-admin 
 .graph-edge{fill:none;stroke:rgba(255,255,255,.28);stroke-width:1.4}.graph-edge.cond{stroke-dasharray:5 4}.graph-edge.hot{stroke:#3ecf8e;stroke-width:2.6;stroke-dasharray:none}.graph-notes{margin-top:6px}
 .log-zoom .tool-note{font-size:12px;color:var(--muted)}
 .log-zoom{flex-wrap:wrap}.log-bar-gap{width:12px}
+
+/* Well replay */
+.replay-card { width: min(100%, 1180px); max-height: 94vh; overflow: auto; }
+.replay-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.replay-left { min-width: 0; }
+.replay-svg { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; touch-action: none; cursor: col-resize; }
+.replay-svg .rp-grid { stroke: var(--border); stroke-width: .6; }
+.replay-svg .rp-axis { stroke: var(--faint); stroke-width: .8; }
+.replay-svg .rp-tick { fill: var(--muted); font-size: 10.5px; }
+.replay-svg .rp-gap { fill: var(--border-strong); opacity: .55; }
+.replay-svg .rp-line { fill: none; stroke: var(--green); stroke-width: 2; stroke-linejoin: round; }
+.replay-svg .rp-line-future { stroke: var(--faint); opacity: .35; stroke-width: 1.4; }
+.replay-svg .rp-cursor { stroke: var(--text-2); stroke-width: .8; stroke-dasharray: 3 3; }
+.replay-svg .rp-now { fill: var(--green); stroke: var(--bg); stroke-width: 2; }
+.replay-svg .rp-pin { stroke: var(--bg); stroke-width: 1.5; cursor: pointer; transition: opacity .18s var(--ease); }
+.replay-svg .rp-pin-future { opacity: .35; }
+.replay-svg .rp-pin:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.replay-controls { display: flex; align-items: center; gap: 12px; margin: 12px 0 8px; flex-wrap: wrap; }
+.replay-play { min-width: 76px; }
+.replay-slider { flex: 1; min-width: 160px; accent-color: var(--green); }
+.replay-speed { background: var(--surface-raised); color: var(--text-2); border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12px; }
+.replay-check { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.replay-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.replay-swatch-gap { border-radius: 2px; background: var(--border-strong); }
+.replay-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.replay-clock { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 15px; }
+.replay-day { color: var(--muted); font-size: 12px; }
+.replay-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.replay-stat { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; display: flex; flex-direction: column; gap: 2px; }
+.replay-stat strong { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.replay-stat small, .replay-stat-label { font-size: 11px; color: var(--muted); }
+.replay-now { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; min-height: 96px; }
+.replay-when { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+.replay-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-body); overflow-wrap: anywhere; }
+.replay-h { margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.replay-event { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 6px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12px; text-align: left; border-radius: 6px; cursor: pointer; }
+.replay-event:hover { background: var(--surface-hover); }
+.replay-ask { display: flex; gap: 8px; }
+.replay-ask-input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); color: var(--text); font: inherit; font-size: 13px; }
+.replay-ask-note { margin: 0; }
+.replay-answer-text { margin: 0 0 6px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.replay-notes { margin-top: 14px; font-size: 12px; color: var(--muted); }
+.replay-notes summary { cursor: pointer; width: fit-content; }
+.replay-button { width: auto; padding: 0 10px; font-size: 12px; }
+@media (max-width: 900px) { .replay-layout { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .replay-svg .rp-pin { transition: none; } }
+.replay-side .tool-note, .replay-notes .tool-note { font-size: 12px; margin: 4px 0; }

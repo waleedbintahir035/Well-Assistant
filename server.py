@@ -24,6 +24,7 @@ import accounts
 from alerts import custom_rules
 import auth_routes
 import chat_store
+import replay
 import schematic
 import well_logs
 import drilling_calc
@@ -827,6 +828,45 @@ def document_schematic(source_name: str):
     if get_document_by_name(source_name) is None:
         raise HTTPException(status_code=404, detail="Unknown report.")
     return schematic.build_schematic(source_name)
+
+
+@app.get("/api/documents/{source_name}/replay")
+def document_replay(source_name: str):
+    """The dated operations log of one report as a timeline, or why there is none."""
+    try:
+        return replay.build_replay(source_name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Unknown report.")
+    except Exception as error:  # an unreadable PDF must not take the page down
+        log.exception("Replay failed for %s", source_name)
+        raise HTTPException(status_code=422, detail="This report could not be read for a replay.") from error
+
+
+class ReplayAsk(BaseModel):
+    document: str = Field(min_length=1, max_length=300)
+    minute: int = Field(ge=0, le=10_000_000)
+    question: str = Field(min_length=2, max_length=500)
+    provider: str | None = None
+
+
+@app.post("/api/replay/ask")
+def replay_ask(request: ReplayAsk):
+    """Answer a question about one moment of the replay using only the rows known by then."""
+    try:
+        timeline = replay.build_replay(request.document)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Unknown report.")
+    if not timeline.get("available"):
+        raise HTTPException(status_code=422, detail=timeline.get("reason") or "No replay for this report.")
+    used = {}
+    try:
+        result = replay.ask(timeline, request.minute, request.question,
+                            lambda *a, **k: call_llm(*a, provider=request.provider, used=used, **k))
+    except Exception as error:
+        log.exception("Replay question failed")
+        raise HTTPException(status_code=503, detail="The model could not answer right now.") from error
+    result["provider_used"] = used.get("provider")
+    return result
 
 
 @app.delete("/api/documents/{source_name}")
