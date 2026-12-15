@@ -70,7 +70,7 @@
     const y = (depth) => PAD.t + (depth / maxDepth) * (H - PAD.t - PAD.b);
     const steps = data.steps;
     const pins = steps.filter((s) => s.event);
-    let minute = 0, playing = false, speed = 1, pauseAtEvents = true, frame = 0, last = 0;
+    let minute = 0, playing = false, speed = 1, pauseAtEvents = true, frame = 0, last = 0, lastStop = -1e9;
 
     const layout = makeEl("div", "replay-layout");
     const left = makeEl("div", "replay-left");
@@ -232,20 +232,20 @@
     function pause() { playing = false; cancelAnimationFrame(frame); playButton.textContent = minute >= total ? "Replay" : minute > 0 ? "Resume" : "Play"; }
     function tick(time) {
       if (!playing) return;
-      const dt = Math.min(time - last, 100);
+      const dt = Math.max(0, Math.min(time - last, 100));
       last = time;
       const before = minute;
       minute = Math.min(total, minute + dt / 1000 * speed * 1440);
       if (pauseAtEvents) {
-        const hit = pins.find((s) => s.start_min > before && s.start_min <= minute);
-        if (hit) { minute = hit.start_min; playing = false; }
+        const hit = pins.find((s) => s.start_min > before && s.start_min <= minute && s.start_min - lastStop >= 360);
+        if (hit) { minute = hit.start_min; lastStop = minute; playing = false; }
       }
       if (minute >= total) playing = false;
       render();
       if (playing) frame = requestAnimationFrame(tick); else pause();
     }
     function play() {
-      if (minute >= total) minute = 0;
+      if (minute >= total) { minute = 0; lastStop = -1e9; }
       playing = true; playButton.textContent = "Pause"; last = performance.now();
       frame = requestAnimationFrame(tick);
     }
