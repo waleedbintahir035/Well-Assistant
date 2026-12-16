@@ -87,5 +87,22 @@ class OwnWordsTests(unittest.TestCase):
             self.assertNotIn('"\\n\\nI could not verify completion of: " + check["missing"][0]', source)
 
 
+class NamedReportTests(unittest.TestCase):
+    def test_question_naming_another_report_is_not_answered_from_the_selected_one(self):
+        import server
+        from unittest import mock
+        with mock.patch("agent.planning._match_indexed_document", return_value="BN81 EOWR (1) 3.pdf"):
+            reply = server._well_log_reply([{"role": "user", "content": "Summarize the BN81 report"}], "TalismanEnergyReport.pdf")
+        self.assertIn("select BN81 EOWR (1) 3.pdf", reply["message"])
+
+    def test_same_report_or_no_name_passes_through(self):
+        import server
+        from unittest import mock
+        with mock.patch("agent.planning._match_indexed_document", return_value="TalismanEnergyReport.pdf"):
+            self.assertIsNone(server._named_other_report("Summarize the Talisman report", "TalismanEnergyReport.pdf"))
+        with mock.patch("agent.planning._match_indexed_document", return_value=None):
+            self.assertIsNone(server._named_other_report("Summarize the report", "TalismanEnergyReport.pdf"))
+
+
 if __name__ == "__main__":
     unittest.main()

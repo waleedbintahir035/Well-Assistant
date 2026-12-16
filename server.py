@@ -181,6 +181,15 @@ def provider_info():
     }
 
 
+def _named_other_report(question, source_document):
+    """The indexed report a question names when it is not the selected one, else None."""
+    if not source_document or source_document == drilling_calc.DRILLING_SOURCE:
+        return None
+    from agent.planning import _match_indexed_document
+    named = _match_indexed_document(question)
+    return named if named and named != source_document else None
+
+
 def _well_log_reply(messages, source_document=None):
     """Answer a question about an uploaded LAS well log straight from the file (no model), else None."""
     try:
@@ -188,6 +197,14 @@ def _well_log_reply(messages, source_document=None):
         calc = drilling_calc.reply_payload(question)
         if calc is not None:
             return calc
+        other = _named_other_report(question, source_document)
+        if other:
+            return {
+                "message": (f"Your question names {other}, but {source_document} is the report selected. "
+                            f"I answer from the selected report only, so select {other} and ask again."),
+                "plan": [], "followups": [], "provider_used": "code",
+                "confidence": {"level": "high", "reason": "No search was run: the named report is not the selected one."},
+            }
         if source_document == drilling_calc.DRILLING_SOURCE:
             return drilling_calc.help_payload()
         return well_logs.reply_payload(question, source_document)
