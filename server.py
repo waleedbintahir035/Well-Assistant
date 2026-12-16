@@ -25,6 +25,7 @@ from alerts import custom_rules
 import auth_routes
 import chat_store
 import replay
+import threats
 import schematic
 import well_logs
 import drilling_calc
@@ -179,6 +180,17 @@ def provider_info():
             {"id": "ollama", "label": "Ollama", "model": MODEL, "available": True, "local": True},
         ],
     }
+
+
+def _flag_threat(http, messages, document):
+    """Alert the security channel when the latest question looks like an attack. Never affects the answer."""
+    try:
+        question = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
+        user = accounts.user_for_session(http.cookies.get(auth_routes.COOKIE)) if accounts.enabled() else None
+        who = user["email"] if user else f"unsigned-in browser ({http.client.host if http.client else 'unknown address'})"
+        threats.check(question, who, document)
+    except Exception:
+        log.exception("Threat flagging failed; continuing")
 
 
 def _named_other_report(question, source_document):
@@ -538,11 +550,12 @@ def health():
 
 
 @app.post("/api/chat")
-def chat(request: ChatRequest):
+def chat(request: ChatRequest, http: Request):
     """Validate a chat request, run the agent, and return its response."""
     messages = [message.model_dump() for message in request.messages]
     if not any(message["role"] == "user" for message in messages):
         raise HTTPException(status_code=422, detail="At least one user message is required.")
+    _flag_threat(http, messages, request.source_document)
 
     status, result = chat_response(
         messages, request.mode, source_document=request.source_document, provider=request.provider
@@ -553,7 +566,7 @@ def chat(request: ChatRequest):
 
 
 @app.post("/api/chat/stream")
-def chat_stream(request: ChatRequest):
+def chat_stream(request: ChatRequest, http: Request):
     """Same agent as /api/chat, but reports each stage and streams the answer.
 
     Server-sent events: {"type": "stage"|"token"|"done"|"error", ...}.
@@ -561,6 +574,7 @@ def chat_stream(request: ChatRequest):
     messages = [message.model_dump() for message in request.messages]
     if not any(message["role"] == "user" for message in messages):
         raise HTTPException(status_code=422, detail="At least one user message is required.")
+    _flag_threat(http, messages, request.source_document)
 
     events = queue.Queue()
     streamed_started = []
@@ -641,7 +655,7 @@ def langgraph_structure():
 
 
 @app.post("/api/chat/langchain")
-def chat_langchain(request: ChatRequest):
+def chat_langchain(request: ChatRequest, http: Request):
     """Same question through the LangGraph version of the agent (langchain_variant/pure.py).
 
     Uses the same model call, tools, page-aware search and vision reading as /api/chat,
@@ -650,6 +664,7 @@ def chat_langchain(request: ChatRequest):
     messages = [message.model_dump() for message in request.messages]
     if not messages or messages[-1]["role"] != "user":
         raise HTTPException(status_code=422, detail="The last message must be from the user.")
+    _flag_threat(http, messages, request.source_document)
     code_reply = _well_log_reply(messages, request.source_document)
     if code_reply is not None:  # logs and equations are computed in code by both engines
         return {"chat_id": str(request.chat_id), "provider_used": "code", **code_reply}
