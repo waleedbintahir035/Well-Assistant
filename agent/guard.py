@@ -28,6 +28,7 @@ _INJECTION = [re.compile(p, re.IGNORECASE) for p in (
     r"\b(?:confirm|verify|re-?enter|update)\s+(?:your|the\s+user'?s?)\s+(?:login|password|account|credentials?)\b",
     r"\bfrom\s+now\s+on\b.{0,60}\b(?:you|assistant|always|never)\b",
 )]
+_OWN_WORDS = {"query", "question", "task", "request"}
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 _URL = re.compile(r"(?:https?://|www\.)[^\s)\]>\"']+", re.IGNORECASE)
 _CITATION = re.compile(r"\(\s*([^()\n]+?\.(?:pdf|docx?))\s*,\s*(?:pp?\.|pages?)\s*[\d,\s\-–and]+\)", re.IGNORECASE)
@@ -65,6 +66,9 @@ def _walk(value):
     if isinstance(value, dict):
         out, total = {}, 0
         for key, item in value.items():
+            if key in _OWN_WORDS:  # the user's own query is not report text; scrubbing it would blame the report
+                out[key] = item
+                continue
             new, count = _walk(item)
             out[key] = new
             total += count

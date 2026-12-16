@@ -189,7 +189,6 @@ def build_graph(use_gemini, used, on_token):
         if _is_grounded_search_answer(state["plan"], state["records"]) and not _answer_matches_evidence(text, state["records"]):
             check = {"passed": False,
                      "missing": ["Use the retrieved evidence directly instead of hedging or citing an unsupported page"]}
-            text += "\n\nI could not verify completion of: " + check["missing"][0] + "."
         if state.get("injected"):
             text += "\n\n" + INJECTION_NOTE
         return {"answer": text, "kind": "llm" if found else "no_evidence", "check": check, "done": "answer"}

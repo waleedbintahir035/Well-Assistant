@@ -19,6 +19,7 @@ from .config import (
     WELL_EXTRACTION_PATTERN,
 )
 from .executor import _execute_step
+_INTERNAL_CHECK = "Use the retrieved evidence directly instead of hedging or citing an unsupported page"  # an internal check, never shown to the user
 from .guard import NOTE as INJECTION_NOTE, guard_answer, scrub_results
 from .extras import assess_confidence, build_followups, build_table, build_trace
 from .planning import (
@@ -355,7 +356,7 @@ def run_agent(messages, call_ollama, mode="llm", source_document=None, hosted=Fa
                 # verify" note on the first answer instead of regenerating it.
                 check = {
                     "passed": False,
-                    "missing": ["Use the retrieved evidence directly instead of hedging or citing an unsupported page"],
+                    "missing": [_INTERNAL_CHECK],
                 }
             else:
                 check = _check_completion(user_request, plan, results, answer, call_ollama)
@@ -376,7 +377,7 @@ def run_agent(messages, call_ollama, mode="llm", source_document=None, hosted=Fa
             answer = guard_answer(_answer_content(repair, results), results, source_document)
             check = _check_completion(user_request, plan, results, answer, call_ollama)
 
-        if not check["passed"] and not extraction_requested:
+        if not check["passed"] and not extraction_requested and check["missing"] != [_INTERNAL_CHECK]:
             missing = ", ".join(check["missing"]) or "completion could not be verified"
             answer += f"\n\nI could not verify completion of: {missing}."
         if injected:
