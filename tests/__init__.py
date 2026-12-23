@@ -12,6 +12,7 @@ import os
 os.environ["LLM_PROVIDER"] = "ollama"  # tests never call the hosted model
 os.environ["WELL_AUTH"] = "off"  # API tests run without an account; tests/test_accounts.py turns it on
 os.environ["WELL_SKIP_WARMUP"] = "1"  # no background model loading during tests
+os.environ["RATE_LIMIT"] = "off"  # test_webguard turns limits on for its own checks
 import tempfile
 
 _TEST_ROOT = tempfile.mkdtemp(prefix="well-report-tests-")

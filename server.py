@@ -26,6 +26,7 @@ import auth_routes
 import chat_store
 import replay
 import threats
+import webguard
 import schematic
 import well_logs
 import drilling_calc
@@ -264,6 +265,7 @@ class ChatRequest(BaseModel):
 
 
 app = FastAPI(title="LMKR Well Report Assistant API")
+app.add_middleware(webguard.WebGuard)  # security headers and rate limits
 app.middleware("http")(auth_routes.guard)
 app.include_router(auth_routes.router)
 
